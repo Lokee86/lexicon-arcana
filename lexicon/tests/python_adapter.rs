@@ -730,6 +730,61 @@ fn python_analysis_is_deterministic() {
     assert_eq!(first, second);
 }
 
+#[test]
+fn python_parameter_nodes_are_file_owned_and_keep_shared_object_stable() {
+    let root = TestDirectory::new("python-param-ownership");
+    let repo = root.path.join("repo");
+    let adapters = root.path.join("adapters");
+    fs::create_dir_all(&adapters).unwrap();
+    write(
+        &repo,
+        "helper.py",
+        "def compute(value):\n    return value + 1\n",
+    );
+    write(
+        &repo,
+        "caller.py",
+        "from helper import compute\n\ndef run(x):\n    return compute(x)\n",
+    );
+
+    let analysis = analyze(&repo);
+    for record in &analysis.records {
+        if let FactRecord::Node(node) = record
+            && node.kind == "parameter"
+        {
+            assert_eq!(
+                node.owner.as_deref(),
+                Some(node.path.as_str()),
+                "parameter node {} must be file-owned",
+                node.qualified_name
+            );
+        }
+    }
+
+    let languages = vec!["python".to_owned()];
+    let (lex, _) = lexicon::Lexicon::initialize_with_host_and_languages(
+        &repo,
+        AdapterHost::new(&adapters),
+        &languages,
+    )
+    .unwrap();
+    let (_, before) = lex.store().current().unwrap();
+    let before_shared = before.language("python").unwrap().shared_object_id.clone();
+
+    write(
+        &repo,
+        "helper.py",
+        "def compute(value):\n    return value + 1\n\ndef extra(a, b):\n    return a + b\n",
+    );
+    lex.scan().unwrap();
+    let (_, after) = lex.store().current().unwrap();
+    assert_eq!(
+        after.language("python").unwrap().shared_object_id,
+        before_shared,
+        "adding a parameterized function must not mutate the shared CAS object"
+    );
+}
+
 fn analyze(repository: &Path) -> lexicon::Analysis {
     let adapter_root = repository.parent().unwrap().join("adapters");
     fs::create_dir_all(&adapter_root).unwrap();

@@ -68,7 +68,7 @@ pub(crate) fn read_code(
     values: &[&str],
     field: &str,
 ) -> Result<String, StorageError> {
-    let encoded = reader.uvarint(&format!("{field} code"))?;
+    let encoded = reader.uvarint(field)?;
     if encoded == 0 {
         return Ok(reader.string_ref(strings, field)?.to_owned());
     }
@@ -84,7 +84,7 @@ pub(crate) fn read_factored(
     object_owner: &str,
     field: &str,
 ) -> Result<String, StorageError> {
-    match reader.uvarint(&format!("{field} factor"))? {
+    match reader.uvarint(field)? {
         0 => Ok(String::new()),
         1 => Ok(object_owner.to_owned()),
         2 => Ok(reader.string_ref(strings, field)?.to_owned()),
@@ -100,7 +100,7 @@ pub(crate) fn read_qname(
     object_owner: &str,
     field: &str,
 ) -> Result<String, StorageError> {
-    match reader.uvarint(&format!("{field} factor"))? {
+    match reader.uvarint(field)? {
         0 => Ok(reader.string_ref(strings, field)?.to_owned()),
         1 => Ok(name.to_owned()),
         2 => Ok(path.to_owned()),

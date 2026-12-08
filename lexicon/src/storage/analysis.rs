@@ -212,7 +212,7 @@ fn normalize_owner(path: &str) -> Option<String> {
     normalize_owner_cow(path).map(Cow::into_owned)
 }
 
-fn normalize_owner_cow(path: &str) -> Option<Cow<'_, str>> {
+pub(crate) fn normalize_owner_cow(path: &str) -> Option<Cow<'_, str>> {
     if path.is_empty() || path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') {
         return None;
     }

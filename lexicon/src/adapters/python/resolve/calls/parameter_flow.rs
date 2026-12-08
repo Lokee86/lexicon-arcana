@@ -22,14 +22,14 @@ impl Resolver<'_> {
         if !self.parameter_active.insert(key.clone()) {
             return TypeShape::default();
         }
-        let Some(info) = self.facts.functions.get(function_id).cloned() else {
+        let Some(info) = self.facts.functions.get(function_id) else {
             self.parameter_active.remove(&key);
             return TypeShape::default();
         };
 
         let mut shape = self
-            .parameter_default_shape(&info, parameter, seen)
-            .merge(self.pytest_parametrize_shape(&info, parameter, seen))
+            .parameter_default_shape(info, parameter, seen)
+            .merge(self.pytest_parametrize_shape(info, parameter, seen))
             .merge(
                 self.decorator_argument_shapes
                     .get(&key)
@@ -42,9 +42,10 @@ impl Resolver<'_> {
             .get(function_id)
             .cloned()
             .unwrap_or_default();
+        let calls = self.calls;
         for index in callers {
-            let call = self.calls[index].clone();
-            let Some(argument) = self.argument_for_parameter(&call, &info, parameter) else {
+            let call = &calls[index];
+            let Some(argument) = self.argument_for_parameter(call, info, parameter) else {
                 continue;
             };
             shape = shape.merge(self.expression_shape(

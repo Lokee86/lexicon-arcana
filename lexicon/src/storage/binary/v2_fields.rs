@@ -24,32 +24,33 @@ pub(crate) fn string_table(reader: &mut Reader<'_>) -> Result<Vec<String>, Stora
         if length > MAX_STRING_SIZE as usize {
             return Err(binary_error("reconstructed string length exceeds limit"));
         }
-        let mut value = Vec::with_capacity(length);
-        value.extend_from_slice(&previous[..prefix]);
-        value.extend_from_slice(suffix);
+        previous.truncate(prefix);
+        previous.extend_from_slice(suffix);
         strings.push(
-            std::str::from_utf8(&value)
+            std::str::from_utf8(&previous)
                 .map_err(|_| binary_error("string table contains invalid UTF-8"))?
                 .to_owned(),
         );
-        previous = value;
     }
     empty_sentinel(strings)
 }
+
+const HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
 
 pub(crate) fn identity(
     reader: &mut Reader<'_>,
     strings: &[String],
     field: &str,
 ) -> Result<String, StorageError> {
-    match reader.byte(&format!("{field} tag"))? {
+    match reader.byte(field)? {
         0 => Ok(reader.string_ref(strings, field)?.to_owned()),
         1 => {
             let digest = reader.take(32, field)?;
             let mut value = String::with_capacity(71);
             value.push_str("sha256:");
-            for byte in digest {
-                value.push_str(&format!("{byte:02x}"));
+            for &byte in digest {
+                value.push(HEX_LOWER[(byte >> 4) as usize] as char);
+                value.push(HEX_LOWER[(byte & 0x0f) as usize] as char);
             }
             Ok(value)
         }

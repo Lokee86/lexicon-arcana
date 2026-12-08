@@ -96,7 +96,7 @@ impl Resolver<'_> {
         if !self.return_active.insert(function_id.to_owned()) {
             return TypeShape::default();
         }
-        let Some(info) = self.facts.functions.get(function_id).cloned() else {
+        let Some(info) = self.facts.functions.get(function_id) else {
             self.return_active.remove(function_id);
             return TypeShape::default();
         };
@@ -148,7 +148,7 @@ impl Resolver<'_> {
             .cloned()
             .unwrap_or_default();
         for index in direct {
-            let assignment = self.facts.local_assignments[index].clone();
+            let assignment = &self.facts.local_assignments[index];
             shape = shape.merge(self.annotation_shape(
                 assignment.annotation.as_ref(),
                 &assignment.module_name,
@@ -174,7 +174,7 @@ impl Resolver<'_> {
             .cloned()
             .unwrap_or_default();
         for index in fields {
-            let assignment = self.facts.local_assignments[index].clone();
+            let assignment = &self.facts.local_assignments[index];
             let mut candidate = self.annotation_shape(
                 assignment.annotation.as_ref(),
                 &assignment.module_name,

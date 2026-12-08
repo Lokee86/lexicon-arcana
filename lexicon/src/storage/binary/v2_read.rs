@@ -70,12 +70,8 @@ fn parts(bytes: &[u8]) -> Result<Parts<'_>, StorageError> {
 
     let count = reader.count("external references", MAX_EXTERNAL_REFERENCES)?;
     let mut external = Vec::with_capacity(count);
-    for index in 0..count {
-        external.push(identity(
-            &mut reader,
-            &strings,
-            &format!("external reference {index}"),
-        )?);
+    for _ in 0..count {
+        external.push(identity(&mut reader, &strings, "external reference")?);
     }
     let nodes = reader.bytes("node section", MAX_SECTION_SIZE)?;
     let edges = reader.bytes("edge section", MAX_SECTION_SIZE)?;

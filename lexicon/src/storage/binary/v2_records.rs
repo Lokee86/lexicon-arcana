@@ -74,8 +74,8 @@ fn node_ref(
     external: &[String],
     field: &str,
 ) -> Result<String, StorageError> {
-    let tag = reader.byte(&format!("{field} tag"))?;
-    let index = reader.uvarint(&format!("{field} index"))?;
+    let tag = reader.byte(field)?;
+    let index = reader.uvarint(field)?;
     if index == 0 {
         return Err(binary_error(format!("{field} index is out of range")));
     }

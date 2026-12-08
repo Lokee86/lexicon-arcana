@@ -7,7 +7,7 @@ mod hierarchy;
 mod parameter_flow;
 mod scope;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rustpython_parser::ast;
 
@@ -58,11 +58,11 @@ pub fn resolve_calls(facts: &mut Facts) {
 
 #[derive(Default)]
 struct Indexes {
-    assignments: BTreeMap<(String, String), Vec<usize>>,
-    loops: BTreeMap<(String, String), Vec<usize>>,
-    imports: BTreeMap<(String, String), Vec<usize>>,
-    field_assignments: BTreeMap<(String, String), Vec<usize>>,
-    direct_class_fields: BTreeMap<(String, String), Vec<usize>>,
+    assignments: HashMap<(String, String), Vec<usize>>,
+    loops: HashMap<(String, String), Vec<usize>>,
+    imports: HashMap<(String, String), Vec<usize>>,
+    field_assignments: HashMap<(String, String), Vec<usize>>,
+    direct_class_fields: HashMap<(String, String), Vec<usize>>,
 }
 
 impl Indexes {
@@ -124,18 +124,18 @@ struct Resolver<'a> {
     calls: &'a [CallInfo],
     bindings: BindingResolver,
     indexes: Indexes,
-    return_cache: BTreeMap<String, TypeShape>,
-    return_active: BTreeSet<String>,
-    parameter_cache: BTreeMap<(String, String), TypeShape>,
-    parameter_active: BTreeSet<(String, String)>,
-    field_cache: BTreeMap<(String, String), TypeShape>,
-    base_cache: BTreeMap<String, Vec<String>>,
-    mro_cache: BTreeMap<String, Vec<String>>,
-    descendant_cache: BTreeMap<String, BTreeSet<String>>,
-    children_by_base: Option<BTreeMap<String, Vec<String>>>,
-    decorator_argument_shapes: BTreeMap<(String, String), TypeShape>,
-    effective_targets: BTreeMap<String, BTreeSet<String>>,
-    direct_callers: BTreeMap<String, Vec<usize>>,
+    return_cache: HashMap<String, TypeShape>,
+    return_active: HashSet<String>,
+    parameter_cache: HashMap<(String, String), TypeShape>,
+    parameter_active: HashSet<(String, String)>,
+    field_cache: HashMap<(String, String), TypeShape>,
+    base_cache: HashMap<String, Vec<String>>,
+    mro_cache: HashMap<String, Vec<String>>,
+    descendant_cache: HashMap<String, BTreeSet<String>>,
+    children_by_base: Option<HashMap<String, Vec<String>>>,
+    decorator_argument_shapes: HashMap<(String, String), TypeShape>,
+    effective_targets: HashMap<String, BTreeSet<String>>,
+    direct_callers: HashMap<String, Vec<usize>>,
 }
 
 impl<'a> Resolver<'a> {
@@ -145,18 +145,18 @@ impl<'a> Resolver<'a> {
             calls,
             bindings: BindingResolver::new(facts),
             indexes: Indexes::build(facts),
-            return_cache: BTreeMap::new(),
-            return_active: BTreeSet::new(),
-            parameter_cache: BTreeMap::new(),
-            parameter_active: BTreeSet::new(),
-            field_cache: BTreeMap::new(),
-            base_cache: BTreeMap::new(),
-            mro_cache: BTreeMap::new(),
-            descendant_cache: BTreeMap::new(),
+            return_cache: HashMap::new(),
+            return_active: HashSet::new(),
+            parameter_cache: HashMap::new(),
+            parameter_active: HashSet::new(),
+            field_cache: HashMap::new(),
+            base_cache: HashMap::new(),
+            mro_cache: HashMap::new(),
+            descendant_cache: HashMap::new(),
             children_by_base: None,
-            decorator_argument_shapes: BTreeMap::new(),
-            effective_targets: BTreeMap::new(),
-            direct_callers: BTreeMap::new(),
+            decorator_argument_shapes: HashMap::new(),
+            effective_targets: HashMap::new(),
+            direct_callers: HashMap::new(),
         };
         value.index_decorators();
         value.return_cache.clear();

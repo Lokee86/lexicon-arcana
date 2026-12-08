@@ -5,14 +5,21 @@ use sha2::{Digest, Sha256};
 
 use crate::{LanguageEntry, ScanExecutionError, Store};
 
+use super::model::is_callable;
 use super::{Library, Node};
 
 const MAX_NODE_LOAD_WORKERS: usize = 16;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FileNodeSignatures {
+    pub(crate) identity: String,
+    pub(crate) callable_spans: String,
+}
+
 pub(crate) fn library_from_entry_with_signatures(
     store: &Store,
     entry: &LanguageEntry,
-) -> Result<(Library, BTreeMap<String, String>), ScanExecutionError> {
+) -> Result<(Library, BTreeMap<String, FileNodeSignatures>), ScanExecutionError> {
     let files = entry.files.as_deref().unwrap_or_default();
     let mut objects: Vec<(&str, Option<&str>)> = files
         .iter()
@@ -26,7 +33,7 @@ pub(crate) fn library_from_entry_with_signatures(
     let mut nodes = Vec::new();
     for ((_, path), object_nodes) in objects.into_iter().zip(loaded) {
         if let Some(path) = path {
-            signatures.insert(path.to_owned(), node_signature(&object_nodes));
+            signatures.insert(path.to_owned(), node_signatures(&object_nodes));
         }
         nodes.extend(object_nodes);
     }
@@ -47,9 +54,11 @@ pub(crate) fn load_single_object_nodes(
     load_object_nodes(store, object_id)
 }
 
-/// Deterministic digest of all interstack-relevant node identity fields
-/// `(id, kind, name, qualified_name, path)` for a file object.
-pub(crate) fn node_signature(nodes: &[Node]) -> String {
+/// Deterministic digests of interstack-relevant node fields for a file object:
+/// - `identity`: `(id, kind, name, qualified_name, path)` for all nodes
+/// - `callable_spans`: `(id, kind, path, start_line, start_column, end_line, end_column)`
+///   for all callable nodes with spans (used by `SourceIndex::owner_at`)
+pub(crate) fn node_signatures(nodes: &[Node]) -> FileNodeSignatures {
     let mut entries: Vec<(&str, &str, &str, &str, &str)> = nodes
         .iter()
         .map(|node| {
@@ -76,7 +85,44 @@ pub(crate) fn node_signature(nodes: &[Node]) -> String {
         hasher.update(path.as_bytes());
         hasher.update([1]);
     }
-    format!("sha256:{:x}", hasher.finalize())
+    let identity = format!("sha256:{:x}", hasher.finalize());
+
+    let mut span_entries: Vec<(&str, &str, &str, u64, u64, u64, u64)> = nodes
+        .iter()
+        .filter_map(|node| {
+            let span = node.span.as_ref()?;
+            is_callable(&node.kind).then_some((
+                node.id.as_str(),
+                node.kind.as_str(),
+                node.path.as_str(),
+                span.start_line,
+                span.start_column,
+                span.end_line,
+                span.end_column,
+            ))
+        })
+        .collect();
+    span_entries.sort_unstable();
+    let mut span_hasher = Sha256::new();
+    for (id, kind, path, sl, sc, el, ec) in span_entries {
+        span_hasher.update(id.as_bytes());
+        span_hasher.update([0]);
+        span_hasher.update(kind.as_bytes());
+        span_hasher.update([0]);
+        span_hasher.update(path.as_bytes());
+        span_hasher.update([0]);
+        span_hasher.update(sl.to_le_bytes());
+        span_hasher.update(sc.to_le_bytes());
+        span_hasher.update(el.to_le_bytes());
+        span_hasher.update(ec.to_le_bytes());
+        span_hasher.update([1]);
+    }
+    let callable_spans = format!("sha256:{:x}", span_hasher.finalize());
+
+    FileNodeSignatures {
+        identity,
+        callable_spans,
+    }
 }
 
 fn load_nodes_per_object(

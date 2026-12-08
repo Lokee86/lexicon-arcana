@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap};
 
 use rustpython_parser::ast;
 
@@ -81,11 +81,11 @@ impl Resolver<'_> {
         }
     }
 
-    pub(super) fn index_direct_callers(&mut self) -> BTreeMap<String, Vec<usize>> {
-        let mut callers: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for index in 0..self.calls.len() {
-            let call = self.calls[index].clone();
-            for target in self.direct_syntactic_targets(&call) {
+    pub(super) fn index_direct_callers(&mut self) -> HashMap<String, Vec<usize>> {
+        let mut callers: HashMap<String, Vec<usize>> = HashMap::new();
+        let calls = self.calls;
+        for (index, call) in calls.iter().enumerate() {
+            for target in self.direct_syntactic_targets(call) {
                 callers.entry(target).or_default().push(index);
             }
         }

@@ -35,6 +35,11 @@ impl Visitor<'_> {
             None,
             None,
         );
+        if record_span.is_none()
+            && let Some(node) = self.facts.nodes.get_mut(&id)
+        {
+            node.owner = Some(self.file.relative.clone());
+        }
         self.facts.data_symbols.insert(key, id.clone());
         self.facts
             .add_edge(&owner, &id, "defines", record_span, None);

@@ -10,6 +10,7 @@ mod validate;
 pub use jsonl::FactStream;
 pub(crate) use jsonl::{record_from_value, sort_records};
 pub use model::{EdgeRecord, FactHeader, FactRecord, NodeRecord, SourceSpan, UnresolvedRecord};
+pub(crate) use order::compare as compare_records;
 pub use validate::ValidationError;
 
 pub(crate) fn validate_parts(

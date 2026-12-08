@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap};
 
 use super::super::relationships;
 use super::super::shapes::TypeShape;
@@ -99,7 +99,7 @@ impl Resolver<'_> {
             return value.clone();
         }
         if self.children_by_base.is_none() {
-            let mut children: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            let mut children: HashMap<String, Vec<String>> = HashMap::new();
             let candidates = self.facts.classes.keys().cloned().collect::<Vec<_>>();
             for candidate in candidates {
                 for base in self.base_qnames(&candidate) {

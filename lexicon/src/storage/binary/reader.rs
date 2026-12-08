@@ -62,7 +62,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn bytes(&mut self, field: &str, maximum: u64) -> Result<&'a [u8], StorageError> {
-        let length = self.uvarint(&format!("{field} length"))?;
+        let length = self.uvarint(field)?;
         if length > maximum {
             return Err(binary_error(format!("{field} length exceeds limit")));
         }

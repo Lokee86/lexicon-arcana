@@ -25,7 +25,7 @@ impl Resolver<'_> {
         let mut shape = TypeShape::default();
         let mut evidence = false;
 
-        if let Some(info) = self.facts.functions.get(scope).cloned()
+        if let Some(info) = self.facts.functions.get(scope)
             && let Some((_, annotation)) = info
                 .parameters
                 .iter()
@@ -44,7 +44,7 @@ impl Resolver<'_> {
             .cloned()
             .unwrap_or_default();
         for index in assignments {
-            let assignment = self.facts.local_assignments[index].clone();
+            let assignment = &self.facts.local_assignments[index];
             if assignment.end > before {
                 continue;
             }
@@ -79,7 +79,7 @@ impl Resolver<'_> {
             .cloned()
             .unwrap_or_default();
         for index in loops {
-            let binding = self.facts.loop_bindings[index].clone();
+            let binding = &self.facts.loop_bindings[index];
             if binding.start > before {
                 continue;
             }
@@ -168,11 +168,11 @@ impl Resolver<'_> {
                 .cloned()
                 .unwrap_or_default();
             for index in infos {
-                let info = self.facts.imports[index].clone();
+                let info = &self.facts.imports[index];
                 let Some(target_name) = info.target_name.as_deref() else {
                     continue;
                 };
-                let requested = resolve_relative_module(&info);
+                let requested = resolve_relative_module(info);
                 let target_module =
                     self.bindings
                         .resolve_module_name(self.facts, &requested, &info.module_name);

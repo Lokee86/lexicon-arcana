@@ -56,6 +56,8 @@ impl Store {
         let mut updated = BTreeMap::new();
         let mut changed_ids = BTreeSet::new();
         let mut desired_owners = BTreeMap::<String, String>::new();
+        files.prefetch(touched.iter().map(String::as_str))?;
+        shared.prefetch(touched.iter().map(String::as_str))?;
         for path in &touched {
             let old = files.get(path)?;
             let next_file = if known.contains(path) {
@@ -65,20 +67,35 @@ impl Store {
             } else {
                 None
             };
-            if let Some(data) = &old {
-                changed_ids.extend(data.nodes.iter().cloned());
-            }
-            if let Some(data) = &next_file {
-                changed_ids.extend(data.nodes.iter().cloned());
-                for id in &data.nodes {
-                    assign(&mut desired_owners, id, path)?;
+            match (&old, &next_file) {
+                (Some(old_data), Some(next_data)) => {
+                    for id in old_data.nodes.symmetric_difference(&next_data.nodes) {
+                        changed_ids.insert(id.clone());
+                    }
+                    for id in &next_data.nodes {
+                        assign(&mut desired_owners, id, path)?;
+                    }
                 }
+                (Some(old_data), None) => {
+                    changed_ids.extend(old_data.nodes.iter().cloned());
+                }
+                (None, Some(next_data)) => {
+                    changed_ids.extend(next_data.nodes.iter().cloned());
+                    for id in &next_data.nodes {
+                        assign(&mut desired_owners, id, path)?;
+                    }
+                }
+                (None, None) => {}
             }
             // Shared-node path ownership overrides local node ownership.
             for id in shared.get(path)?.unwrap_or_default() {
-                changed_ids.insert(id.clone());
                 if known.contains(path) {
                     assign(&mut desired_owners, &id, path)?;
+                    if old.is_none() {
+                        changed_ids.insert(id);
+                    }
+                } else {
+                    changed_ids.insert(id);
                 }
             }
             update_lookup(
@@ -107,6 +124,8 @@ impl Store {
         }
 
         let mut affected = touched.clone();
+        refs.prefetch(changed_ids.iter().map(String::as_str))?;
+        owners.prefetch(changed_ids.iter().map(String::as_str))?;
         for id in &changed_ids {
             affected.extend(refs.get(id)?.unwrap_or_default());
             let old = owners.get(id)?;
@@ -128,7 +147,15 @@ impl Store {
                 None => {}
             }
         }
-        refresh_links(&mut files, &mut owners, &affected, &updated, &known)?;
+        let ownership_stable = changed_ids.is_empty() && removed.is_empty();
+        refresh_links(
+            &mut files,
+            &mut owners,
+            &affected,
+            &updated,
+            &known,
+            ownership_stable,
+        )?;
 
         let (file_ids, file_reads, file_writes) = files.finish()?;
         let (owner_ids, owner_reads, owner_writes) = owners.finish()?;
