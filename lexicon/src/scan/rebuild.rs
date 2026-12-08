@@ -2,10 +2,10 @@ use crate::{
     AnalysisPlan, RecoveryOutcome,
     interstack::refresh_interstack,
     languages::{language_enabled, supported},
+    repository::mirror_stat::path_stamp,
 };
 
 use super::engine::ScanEngine;
-use super::engine_support::languages_in_tree;
 use super::legacy::remove_legacy_library;
 use super::planner::prune_disabled_languages;
 use super::{ScanExecutionError, ScanReport, execute_analysis_plans};
@@ -23,12 +23,14 @@ impl ScanEngine {
 
         let (_, manifest) = self.load_manifest()?;
         remove_legacy_library(self.git.root())?;
-        self.mirror.sync_all(&self.repository)?;
+        let sync_summary = self
+            .mirror
+            .sync_all_detailed(&self.repository, None, None)?;
         self.git.stage_source()?;
         let changes = self.git.source_changes()?;
         let (manifest, _) = prune_disabled_languages(manifest, &self.enabled_languages);
 
-        let languages = self.rebuild_languages(languages)?;
+        let languages = self.rebuild_languages(languages, &sync_summary.present_languages)?;
         let plans = languages
             .iter()
             .map(|language| AnalysisPlan {
@@ -51,7 +53,10 @@ impl ScanEngine {
             &plans,
         )?;
         let (manifest, _) = refresh_interstack(&self.store, self.mirror.root(), manifest)?;
-        let snapshot_id = self.commit_manifest(manifest)?;
+        let (snapshot_id, committed_head) = self.commit_manifest_with_head(manifest)?;
+        let index_stamp = path_stamp(&self.git.git_index_path());
+        self.mirror
+            .save_committed_stat(sync_summary.stat_entries, committed_head, index_stamp);
         Ok(ScanReport {
             changed: changes,
             languages,
@@ -59,11 +64,16 @@ impl ScanEngine {
         })
     }
 
-    fn rebuild_languages(&self, requested: &[String]) -> Result<Vec<String>, ScanExecutionError> {
+    fn rebuild_languages(
+        &self,
+        requested: &[String],
+        present_languages: &[String],
+    ) -> Result<Vec<String>, ScanExecutionError> {
         if requested.is_empty() {
-            return Ok(languages_in_tree(self.mirror.root())?
-                .into_iter()
+            return Ok(present_languages
+                .iter()
                 .filter(|language| language_enabled(language, &self.enabled_languages))
+                .cloned()
                 .collect());
         }
 

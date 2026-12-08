@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
 use std::thread;
+
+use sha2::{Digest, Sha256};
 
 use crate::{LanguageEntry, ScanExecutionError, Store};
 
@@ -6,29 +9,80 @@ use super::{Library, Node};
 
 const MAX_NODE_LOAD_WORKERS: usize = 16;
 
-pub(crate) fn library_from_entry(
+pub(crate) fn library_from_entry_with_signatures(
     store: &Store,
     entry: &LanguageEntry,
-) -> Result<Library, ScanExecutionError> {
-    let mut objects = entry
-        .files
-        .as_deref()
-        .unwrap_or_default()
+) -> Result<(Library, BTreeMap<String, String>), ScanExecutionError> {
+    let files = entry.files.as_deref().unwrap_or_default();
+    let mut objects: Vec<(&str, Option<&str>)> = files
         .iter()
-        .map(|file| file.object_id.as_str())
-        .collect::<Vec<_>>();
+        .map(|file| (file.object_id.as_str(), Some(file.path.as_str())))
+        .collect();
     if !entry.shared_object_id.is_empty() {
-        objects.push(&entry.shared_object_id);
+        objects.push((&entry.shared_object_id, None));
     }
-    let nodes = load_nodes(store, &objects)?;
-    Ok(Library {
-        language: entry.language.clone(),
-        repository: entry.repository.clone(),
-        nodes,
-    })
+    let loaded = load_nodes_per_object(store, &objects)?;
+    let mut signatures = BTreeMap::new();
+    let mut nodes = Vec::new();
+    for ((_, path), object_nodes) in objects.into_iter().zip(loaded) {
+        if let Some(path) = path {
+            signatures.insert(path.to_owned(), node_signature(&object_nodes));
+        }
+        nodes.extend(object_nodes);
+    }
+    Ok((
+        Library {
+            language: entry.language.clone(),
+            repository: entry.repository.clone(),
+            nodes,
+        },
+        signatures,
+    ))
 }
 
-fn load_nodes(store: &Store, objects: &[&str]) -> Result<Vec<Node>, ScanExecutionError> {
+pub(crate) fn load_single_object_nodes(
+    store: &Store,
+    object_id: &str,
+) -> Result<Vec<Node>, ScanExecutionError> {
+    load_object_nodes(store, object_id)
+}
+
+/// Deterministic digest of all interstack-relevant node identity fields
+/// `(id, kind, name, qualified_name, path)` for a file object.
+pub(crate) fn node_signature(nodes: &[Node]) -> String {
+    let mut entries: Vec<(&str, &str, &str, &str, &str)> = nodes
+        .iter()
+        .map(|node| {
+            (
+                node.id.as_str(),
+                node.kind.as_str(),
+                node.name.as_str(),
+                node.qualified_name.as_str(),
+                node.path.as_str(),
+            )
+        })
+        .collect();
+    entries.sort_unstable();
+    let mut hasher = Sha256::new();
+    for (id, kind, name, qname, path) in entries {
+        hasher.update(id.as_bytes());
+        hasher.update([0]);
+        hasher.update(kind.as_bytes());
+        hasher.update([0]);
+        hasher.update(name.as_bytes());
+        hasher.update([0]);
+        hasher.update(qname.as_bytes());
+        hasher.update([0]);
+        hasher.update(path.as_bytes());
+        hasher.update([1]);
+    }
+    format!("sha256:{:x}", hasher.finalize())
+}
+
+fn load_nodes_per_object(
+    store: &Store,
+    objects: &[(&str, Option<&str>)],
+) -> Result<Vec<Vec<Node>>, ScanExecutionError> {
     if objects.is_empty() {
         return Ok(Vec::new());
     }
@@ -39,17 +93,16 @@ fn load_nodes(store: &Store, objects: &[&str]) -> Result<Vec<Node>, ScanExecutio
                 .map(usize::from)
                 .unwrap_or(1),
         )
-        .min(MAX_NODE_LOAD_WORKERS)
-        .max(1);
+        .clamp(1, MAX_NODE_LOAD_WORKERS);
     if workers == 1 {
-        return objects.iter().try_fold(Vec::new(), |mut nodes, object_id| {
-            nodes.extend(load_object_nodes(store, object_id)?);
-            Ok(nodes)
-        });
+        return objects
+            .iter()
+            .map(|(object_id, _)| load_object_nodes(store, object_id))
+            .collect();
     }
 
     let mut buckets = (0..workers).map(|_| Vec::new()).collect::<Vec<_>>();
-    for (index, object_id) in objects.iter().copied().enumerate() {
+    for (index, (object_id, _)) in objects.iter().copied().enumerate() {
         buckets[index % workers].push((index, object_id));
     }
 
@@ -78,13 +131,12 @@ fn load_nodes(store: &Store, objects: &[&str]) -> Result<Vec<Node>, ScanExecutio
             }
         }
 
-        let mut nodes = Vec::new();
-        for item in ordered {
-            nodes.extend(
-                item.ok_or_else(|| ScanExecutionError::new("Interstack node load missing result"))?,
-            );
-        }
-        Ok(nodes)
+        ordered
+            .into_iter()
+            .map(|item| {
+                item.ok_or_else(|| ScanExecutionError::new("Interstack node load missing result"))
+            })
+            .collect()
     })
 }
 

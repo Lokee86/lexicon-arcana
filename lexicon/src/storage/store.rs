@@ -62,20 +62,56 @@ impl Store {
     pub fn publish(&self, manifest: &SnapshotManifest) -> Result<String, StorageError> {
         // Publish a manifest only after its referenced immutable topology is
         // fully written and verified. Pending recovery passes through here too.
+        let mut index_ids = Vec::new();
         for entry in manifest.languages.as_deref().unwrap_or_default() {
             if entry.dependency_index_id.is_empty() {
                 continue;
             }
             let root = self.validated_index(&entry.dependency_index_id, entry)?;
-            for id in root
-                .files
-                .values()
-                .chain(root.nodes.values())
-                .chain(root.references.values())
-                .chain(root.unresolved.values())
-                .chain(root.shared_paths.values())
-            {
-                let _: serde_json::Value = self.load_index_object(id)?;
+            index_ids.extend(
+                root.files
+                    .values()
+                    .chain(root.nodes.values())
+                    .chain(root.references.values())
+                    .chain(root.unresolved.values())
+                    .chain(root.shared_paths.values())
+                    .cloned(),
+            );
+        }
+        if !index_ids.is_empty() {
+            let workers = index_ids
+                .len()
+                .min(
+                    std::thread::available_parallelism()
+                        .map(usize::from)
+                        .unwrap_or(1),
+                )
+                .clamp(1, 8);
+            if workers == 1 {
+                for id in &index_ids {
+                    let _: serde::de::IgnoredAny = self.load_index_object(id)?;
+                }
+            } else {
+                let chunk_size = index_ids.len().div_ceil(workers);
+                std::thread::scope(|scope| {
+                    let handles = index_ids
+                        .chunks(chunk_size)
+                        .map(|chunk| {
+                            scope.spawn(move || {
+                                for id in chunk {
+                                    let _: serde::de::IgnoredAny = self.load_index_object(id)?;
+                                }
+                                Ok::<(), StorageError>(())
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    for handle in handles {
+                        handle.join().map_err(|_| {
+                            StorageError::Operation("index verifier panicked".into())
+                        })??;
+                    }
+                    Ok::<(), StorageError>(())
+                })?;
             }
         }
         let canonical = snapshot_bytes(manifest)?;

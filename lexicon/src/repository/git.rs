@@ -31,12 +31,19 @@ impl StateRepository {
 
     pub fn open(root: impl Into<PathBuf>) -> Result<Self, RepositoryError> {
         let repository = Self { root: root.into() };
+        if repository.root.join(".git").join("HEAD").is_file() {
+            return Ok(repository);
+        }
         repository
             .output(&["rev-parse", "--git-dir"])
             .map_err(|error| {
                 RepositoryError::new(format!("open Lexicon state repository: {error}"))
             })?;
         Ok(repository)
+    }
+
+    pub(crate) fn git_index_path(&self) -> PathBuf {
+        self.root.join(".git").join("index")
     }
 
     pub fn root(&self) -> &Path {
@@ -59,21 +66,30 @@ impl StateRepository {
     }
 
     pub fn has_head(&self) -> bool {
-        self.output(&["rev-parse", "--verify", "HEAD"]).is_ok()
+        self.head_option().ok().flatten().is_some()
     }
 
     pub fn head(&self) -> Result<String, RepositoryError> {
-        if !self.has_head() {
-            return Err(RepositoryError::new(
-                "Lexicon state repository has no commit",
-            ));
-        }
-        self.output(&["rev-parse", "HEAD"])
+        self.head_option()?
+            .ok_or_else(|| RepositoryError::new("Lexicon state repository has no commit"))
     }
 
     pub fn head_option(&self) -> Result<Option<String>, RepositoryError> {
-        if self.has_head() {
-            self.head().map(Some)
+        if let Some(resolved) = resolve_head_fast(&self.root) {
+            return Ok(resolved);
+        }
+        let output = Command::new("git")
+            .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+            .current_dir(&self.root)
+            .output()
+            .map_err(RepositoryError::from)?;
+        if output.status.success() {
+            let oid = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            if oid.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(oid))
+            }
         } else {
             Ok(None)
         }
@@ -194,4 +210,49 @@ fn source_relative(value: &[u8]) -> String {
     String::from_utf8_lossy(value)
         .trim_start_matches("source/")
         .replace('\\', "/")
+}
+
+fn resolve_head_fast(root: &Path) -> Option<Option<String>> {
+    let git_dir = root.join(".git");
+    if !git_dir.is_dir() {
+        return None;
+    }
+    let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    let trimmed = head.trim();
+    if is_hex_oid(trimmed) {
+        return Some(Some(trimmed.to_owned()));
+    }
+    let reference = trimmed.strip_prefix("ref:")?.trim();
+    if reference.is_empty() || reference.contains("..") || reference.starts_with('/') {
+        return None;
+    }
+    let ref_path = git_dir.join(reference);
+    if let Ok(content) = fs::read_to_string(&ref_path) {
+        let oid = content.trim();
+        if is_hex_oid(oid) {
+            return Some(Some(oid.to_owned()));
+        }
+        return None;
+    }
+    // Check packed-refs before concluding unborn HEAD.
+    let packed = git_dir.join("packed-refs");
+    if let Ok(content) = fs::read_to_string(&packed) {
+        for line in content.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+                continue;
+            }
+            if let Some((oid, name)) = line.split_once(' ')
+                && name == reference
+                && is_hex_oid(oid)
+            {
+                return Some(Some(oid.to_owned()));
+            }
+        }
+    }
+    Some(None)
+}
+
+fn is_hex_oid(value: &str) -> bool {
+    (value.len() == 40 || value.len() == 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }

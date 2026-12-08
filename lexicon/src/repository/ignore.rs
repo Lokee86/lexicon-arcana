@@ -81,6 +81,18 @@ impl IgnorePolicy {
         }
         matcher.matched(path, is_dir).is_ignore()
     }
+
+    /// Fast check for a direct child during a top-down traversal where every
+    /// ancestor directory has already been checked and pruned if ignored.
+    pub(crate) fn ignored_direct_child(&self, path: &Path, name: &str, is_dir: bool) -> bool {
+        if is_dir && ignored_directory(name) {
+            return true;
+        }
+        let Some(matcher) = self.matcher.as_ref() else {
+            return false;
+        };
+        matcher.matched(path, is_dir).is_ignore()
+    }
 }
 
 pub fn ignored_directory(name: &str) -> bool {

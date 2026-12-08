@@ -1,7 +1,9 @@
-use crate::{AnalysisPlan, RecoveryOutcome, SnapshotManifest, interstack::refresh_interstack};
+use crate::{
+    AnalysisPlan, RecoveryOutcome, SnapshotManifest, interstack::refresh_interstack,
+    repository::mirror_stat::path_stamp,
+};
 
 use super::engine::ScanEngine;
-use super::engine_support::languages_in_tree;
 use super::legacy::remove_legacy_library;
 use super::{ScanExecutionError, ScanReport, execute_analysis_plans};
 
@@ -13,10 +15,13 @@ impl ScanEngine {
             | RecoveryOutcome::Discarded
             | RecoveryOutcome::Published(_) => {}
         }
-        self.mirror.sync_all(&self.repository)?;
+        let sync_summary = self
+            .mirror
+            .sync_all_detailed(&self.repository, None, None)?;
         remove_legacy_library(self.git.root())?;
 
-        let languages = languages_in_tree(self.mirror.root())?
+        let languages = sync_summary
+            .present_languages
             .into_iter()
             .filter(|language| {
                 crate::languages::language_enabled(language, &self.enabled_languages)
@@ -49,7 +54,10 @@ impl ScanEngine {
             &plans,
         )?;
         let (manifest, _) = refresh_interstack(&self.store, self.mirror.root(), manifest)?;
-        let snapshot_id = self.commit_manifest(manifest)?;
+        let (snapshot_id, committed_head) = self.commit_manifest_with_head(manifest)?;
+        let index_stamp = path_stamp(&self.git.git_index_path());
+        self.mirror
+            .save_committed_stat(sync_summary.stat_entries, committed_head, index_stamp);
         Ok(ScanReport {
             changed: Vec::new(),
             languages,

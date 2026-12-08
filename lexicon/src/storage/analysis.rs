@@ -39,7 +39,15 @@ impl Analysis {
         if !self.is_incremental() {
             return;
         }
-        let allowed = self
+        let removed = self
+            .header
+            .removed_files
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|path| normalize_owner(path))
+            .collect::<BTreeSet<_>>();
+        let mut allowed = self
             .header
             .changed_files
             .as_deref()
@@ -48,6 +56,41 @@ impl Analysis {
             .filter_map(|path| normalize_owner(path))
             .collect::<BTreeSet<_>>();
         let owners = node_owners(&self.records);
+        // Close `allowed` over source-node owners of retained relationships so
+        // cross-file source ownership (e.g. Rust `mod` declarations or impls)
+        // preserves facts-v1 source-node validity without dropping edges.
+        loop {
+            let mut added = Vec::new();
+            for record in &self.records {
+                let source = match record {
+                    FactRecord::Edge(edge) => Some(edge.source.as_str()),
+                    FactRecord::Unresolved(value) => Some(value.source.as_str()),
+                    FactRecord::Node(_) => None,
+                };
+                let Some(source) = source else {
+                    continue;
+                };
+                let is_retained = record_owner(record, &owners)
+                    .as_deref()
+                    .is_none_or(|owner| allowed.contains(owner));
+                if is_retained
+                    && let Some(source_owner) = owners.get(source)
+                    && !allowed.contains(source_owner.as_ref())
+                    && !removed.contains(source_owner.as_ref())
+                {
+                    added.push(source_owner.to_string());
+                }
+            }
+            if added.is_empty() {
+                break;
+            }
+            allowed.extend(added);
+        }
+        if let Some(changed) = self.header.changed_files.as_mut()
+            && allowed.len() > changed.len()
+        {
+            *changed = allowed.iter().cloned().collect();
+        }
         let retained = self
             .records
             .iter()

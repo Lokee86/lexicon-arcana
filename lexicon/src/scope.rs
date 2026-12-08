@@ -36,21 +36,32 @@ fn expand_semantic_units(
     let seeds: Vec<String> = selected.iter().cloned().collect();
     match language {
         "go" => {
+            let mut visited = BTreeSet::new();
             for path in seeds {
                 if extension_eq(&path, "go") {
                     let directory = Path::new(&path).parent().unwrap_or(Path::new(""));
-                    include_directory_sources(root, directory, "go", selected)?;
+                    if visited.insert(directory.to_path_buf()) {
+                        include_directory_sources(root, directory, "go", selected)?;
+                    }
                 }
             }
         }
         "rust" => {
+            let mut visited_crates = BTreeSet::new();
             for path in seeds {
                 if extension_eq(&path, "rs") {
                     let directory = Path::new(&path).parent().unwrap_or(Path::new(""));
                     let crate_root = nearest_config(root, directory, "Cargo.toml");
-                    include_tree_sources(root, &crate_root, "rs", selected)?;
+                    include_rust_module_spine(root, &crate_root, Path::new(&path), selected);
+                    if visited_crates.insert(crate_root.clone()) {
+                        include_rust_crate_roots(root, &crate_root, selected);
+                    }
                 }
             }
+            // Ensure every Cargo.toml in the mirror has its target root files
+            // present so `cargo metadata --no-deps` succeeds and preserves the
+            // exact same multi-package repository identity as full analysis.
+            include_all_rust_crate_roots(root, selected)?;
         }
         _ => {}
     }
@@ -111,28 +122,74 @@ fn include_directory_sources(
     Ok(())
 }
 
-fn include_tree_sources(
+fn include_rust_module_spine(
     root: &Path,
-    relative_root: &Path,
-    extension: &str,
+    crate_root: &Path,
+    file: &Path,
+    selected: &mut BTreeSet<String>,
+) {
+    let mut current = file.parent();
+    while let Some(dir) = current {
+        for candidate in [dir.join("mod.rs"), dir.with_extension("rs")] {
+            if !candidate.as_os_str().is_empty() && root.join(&candidate).is_file() {
+                selected.insert(candidate.to_string_lossy().replace('\\', "/"));
+            }
+        }
+        if dir == crate_root || dir.as_os_str().is_empty() {
+            break;
+        }
+        current = dir.parent();
+    }
+}
+
+fn include_rust_crate_roots(root: &Path, crate_root: &Path, selected: &mut BTreeSet<String>) {
+    let base = if crate_root == Path::new(".") {
+        PathBuf::new()
+    } else {
+        crate_root.to_path_buf()
+    };
+    for rel in ["src/lib.rs", "src/main.rs", "lib.rs", "main.rs", "build.rs"] {
+        let candidate = base.join(rel);
+        if root.join(&candidate).is_file() {
+            selected.insert(candidate.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    let manifest_path = root.join(&base).join("Cargo.toml");
+    if let Ok(content) = fs::read_to_string(&manifest_path) {
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("path") {
+                let rest = rest.trim_start();
+                if let Some(rest) = rest.strip_prefix('=') {
+                    let value = rest.trim().trim_matches('"').trim_matches('\'');
+                    if value.ends_with(".rs") {
+                        let candidate = base.join(value);
+                        if root.join(&candidate).is_file() {
+                            selected.insert(candidate.to_string_lossy().replace('\\', "/"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn include_all_rust_crate_roots(
+    root: &Path,
     selected: &mut BTreeSet<String>,
 ) -> Result<(), std::io::Error> {
-    let start = root.join(relative_root);
-    let mut stack = vec![start];
+    let mut stack = vec![root.to_path_buf()];
     while let Some(directory) = stack.pop() {
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
             let path = entry.path();
             if entry.file_type()?.is_dir() {
                 stack.push(path);
-            } else if path
-                .extension()
-                .is_some_and(|value| value.to_string_lossy().eq_ignore_ascii_case(extension))
+            } else if path.file_name().and_then(|name| name.to_str()) == Some("Cargo.toml")
+                && let Some(parent) = path.parent()
+                && let Ok(rel_parent) = parent.strip_prefix(root)
             {
-                let relative = path
-                    .strip_prefix(root)
-                    .expect("walked path must remain beneath root");
-                selected.insert(relative.to_string_lossy().replace('\\', "/"));
+                include_rust_crate_roots(root, rel_parent, selected);
             }
         }
     }
@@ -165,6 +222,8 @@ fn copy_file(source: &Path, destination: &Path) -> Result<(), std::io::Error> {
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::copy(source, destination)?;
+    if fs::hard_link(source, destination).is_err() {
+        fs::copy(source, destination)?;
+    }
     Ok(())
 }

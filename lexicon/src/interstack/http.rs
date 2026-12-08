@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{EdgeRecord, SourceSpan, UnresolvedRecord};
@@ -24,7 +25,7 @@ pub(crate) struct HttpContract {
     pub handler_name: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct HttpProducer {
     pub source_id: String,
     pub method: String,
@@ -131,6 +132,7 @@ impl Resolver<'_> {
             span: None,
             attributes: node_attributes,
         });
+        self.file_signaled = true;
         self.http.push(contract.clone());
         self.result.summary.http_contracts += 1;
 

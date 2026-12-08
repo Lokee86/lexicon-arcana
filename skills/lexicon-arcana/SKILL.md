@@ -13,21 +13,14 @@ Current source is implementation authority. Lexicon and Arcana are discovery and
 
 ## Prepare current state
 
-Run preparation once before the first structured query in an investigation. Do not repeat it unless repository source changes.
-
-For an initialized repository:
-
-```text
-lexicon scan --repo <repo>
-arcana sync --lexicon <repo> --state <repo>/.arcana --register
-```
-
-If Lexicon has not been initialized and structured analysis is useful:
+If Lexicon has not been initialized and structured analysis is useful, initialize once and register Arcana:
 
 ```text
 lexicon init --repo <repo>
 arcana sync --lexicon <repo> --state <repo>/.arcana --register
 ```
+
+For an already-initialized repository, `lexicon find`, `show`, `refs`, and `calls` automatically run a fast pre-query incremental refresh against the working tree (and trigger registered Arcana sync when files changed). Pass `--no-refresh` to query the existing snapshot without checking the working tree. Explicit `lexicon scan --repo <repo>` and `arcana sync` remain valid.
 
 `--register` makes later successful Lexicon publications invoke Arcana synchronization through Lexicon's deterministic consumer hook. Explicit `arcana sync` remains valid.
 
@@ -40,9 +33,20 @@ lexicon doctor --repo <repo>
 
 Do not force rebuilds merely to investigate. Use `lexicon rebuild` only for an actual state/adapter recovery need.
 
-## Lexicon semantic facts
+## Lexicon semantic lookup and facts
 
-When normalized semantic facts are useful, export the current immutable snapshot to a temporary directory:
+Prefer Lexicon's direct bounded lookup commands for symbol discovery and one-hop relationships (fast, declaration-ranked, and automatically refreshed against working-tree edits):
+
+```text
+lexicon find <query> --repo <repo> [--kind KIND] [--lang LANG] [--path PATH] [--all] [--limit N] [--json] [--no-refresh]
+lexicon show <selector> --repo <repo> [--json] [--no-refresh]
+lexicon refs <selector> --repo <repo> [--limit N] [--json] [--no-refresh]
+lexicon calls <selector> --repo <repo> [--limit N] [--json] [--no-refresh]
+```
+
+By default `lexicon find` ranks primary declarations first and hides local variables and parameters; pass `--all` or `--kind variable` / `--kind parameter` to include them.
+
+When raw normalized fact streams are needed, export the current immutable snapshot to a temporary directory:
 
 ```text
 lexicon export --repo <repo> --output <temporary-directory>

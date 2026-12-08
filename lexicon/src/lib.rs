@@ -41,8 +41,8 @@ pub use facts::{
 };
 pub use identity::{InvalidSha256Id, content_id, node_id, validate_sha256_id};
 pub use lookup::{
-    LookupDirection, LookupEdge, LookupError, LookupNode, LookupReference, LookupUnresolved,
-    SnapshotLookup,
+    FindFilter, LookupDirection, LookupEdge, LookupError, LookupNode, LookupReference,
+    LookupUnresolved, SnapshotLookup,
 };
 pub use repository::{
     IGNORE_FILE_NAME, IgnorePolicy, RepositoryError, SourceMirror, StateRepository,

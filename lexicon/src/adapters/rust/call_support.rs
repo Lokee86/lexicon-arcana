@@ -2,7 +2,19 @@ use crate::adapters::rust::call_builtins::node_callable;
 use crate::adapters::rust::call_model::CallResolution;
 use crate::adapters::rust::model::{Context, FunctionInfo, ValueSet};
 use crate::adapters::rust::resolve;
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashSet};
+
+thread_local! {
+    static READ_RETURN_TARGETS: RefCell<Option<HashSet<String>>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn with_return_target_tracking<T>(f: impl FnOnce() -> T) -> (T, HashSet<String>) {
+    READ_RETURN_TARGETS.with(|slot| *slot.borrow_mut() = Some(HashSet::new()));
+    let value = f();
+    let targets = READ_RETURN_TARGETS.with(|slot| slot.borrow_mut().take().unwrap_or_default());
+    (value, targets)
+}
 
 pub(crate) fn macro_call(context: &Context, function: &FunctionInfo, text: &str) -> CallResolution {
     let targets: BTreeSet<_> = resolve::resolve_qns(context, text, function)
@@ -62,6 +74,13 @@ pub(crate) fn propagate_arguments(
 }
 
 pub(crate) fn returns_for_targets(context: &Context, targets: &BTreeSet<String>) -> ValueSet {
+    READ_RETURN_TARGETS.with(|slot| {
+        if let Some(recorded) = slot.borrow_mut().as_mut() {
+            for target in targets {
+                recorded.insert(target.clone());
+            }
+        }
+    });
     let mut result = ValueSet::default();
     for target in targets {
         if let Some(type_qn) = context.constructor_types.get(target)

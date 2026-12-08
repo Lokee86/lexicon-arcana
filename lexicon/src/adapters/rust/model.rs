@@ -36,8 +36,14 @@ pub(crate) struct ValueSet {
     pub(crate) dynamic_callable: bool,
 }
 
+const MAX_VALUE_DEPTH: usize = 3;
+
 impl ValueSet {
     pub(crate) fn merge(&mut self, other: &Self) -> bool {
+        self.merge_bounded(other, 0)
+    }
+
+    fn merge_bounded(&mut self, other: &Self, depth: usize) -> bool {
         let mut changed = false;
         let before = self.types.len();
         self.types.extend(other.types.iter().cloned());
@@ -52,8 +58,23 @@ impl ValueSet {
         let before = self.callables.len();
         self.callables.extend(other.callables.iter().cloned());
         changed |= self.callables.len() != before;
-        changed |= merge_value_lists(&mut self.tuple_elements, &other.tuple_elements);
-        changed |= merge_value_lists(&mut self.contained_values, &other.contained_values);
+        if depth < MAX_VALUE_DEPTH {
+            changed |=
+                merge_value_lists(&mut self.tuple_elements, &other.tuple_elements, depth + 1);
+            changed |= merge_value_lists(
+                &mut self.contained_values,
+                &other.contained_values,
+                depth + 1,
+            );
+        } else {
+            for item in other.tuple_elements.iter().chain(&other.contained_values) {
+                let before = self.contained_types.len();
+                self.contained_types.extend(item.types.iter().cloned());
+                self.contained_types
+                    .extend(item.contained_types.iter().cloned());
+                changed |= self.contained_types.len() != before;
+            }
+        }
         changed |= !self.builtin && other.builtin;
         changed |= !self.external && other.external;
         changed |= !self.unknown && other.unknown;
@@ -74,14 +95,14 @@ impl ValueSet {
     }
 }
 
-fn merge_value_lists(target: &mut Vec<ValueSet>, source: &[ValueSet]) -> bool {
+fn merge_value_lists(target: &mut Vec<ValueSet>, source: &[ValueSet], depth: usize) -> bool {
     let mut changed = false;
     if target.len() < source.len() {
         target.resize_with(source.len(), ValueSet::default);
         changed = true;
     }
     for (index, value) in source.iter().enumerate() {
-        changed |= target[index].merge(value);
+        changed |= target[index].merge_bounded(value, depth);
     }
     changed
 }
@@ -158,6 +179,7 @@ pub(crate) struct FieldInfo {
 
 pub(crate) struct Context {
     pub(crate) workers: usize,
+    pub(crate) incremental: bool,
     pub(crate) repo: PathBuf,
     pub(crate) repository: String,
     pub(crate) sources: BTreeMap<PathBuf, SourceFile>,
@@ -172,7 +194,6 @@ pub(crate) struct Context {
     pub(crate) constructors: BTreeMap<String, String>,
     pub(crate) constructor_types: BTreeMap<String, String>,
     pub(crate) type_aliases: BTreeMap<String, String>,
-    pub(crate) type_shapes: std::sync::Mutex<BTreeMap<String, super::type_resolution::TypeShape>>,
     pub(crate) value_types: BTreeMap<String, String>,
     pub(crate) type_qn_by_id: BTreeMap<String, String>,
     pub(crate) trait_qn_by_id: BTreeMap<String, String>,

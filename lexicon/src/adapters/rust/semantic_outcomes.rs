@@ -8,12 +8,17 @@ struct Operation {
     consumed: bool,
 }
 
-pub(crate) fn emit(context: &mut Context) {
+pub(crate) fn emit(context: &mut Context, emit_files: Option<&BTreeSet<String>>) {
     let proven_spans = proven_fallible_call_spans(context);
     if proven_spans.is_empty() {
         return;
     }
-    let sources: Vec<SourceFile> = context.sources.values().cloned().collect();
+    let sources: Vec<SourceFile> = context
+        .sources
+        .values()
+        .filter(|source| emit_files.is_none_or(|allowed| allowed.contains(&source.relative)))
+        .cloned()
+        .collect();
     for source in sources {
         if crate::adapters::rust::semantic_facts::is_generated_semantic_source(&source) {
             continue;

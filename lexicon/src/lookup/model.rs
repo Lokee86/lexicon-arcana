@@ -2,6 +2,14 @@ use std::fmt;
 
 use crate::{EdgeRecord, NodeRecord, StorageError, UnresolvedRecord};
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FindFilter {
+    pub language: Option<String>,
+    pub kind: Option<String>,
+    pub path: Option<String>,
+    pub include_locals: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LookupNode {
     pub language: String,

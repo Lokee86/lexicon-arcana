@@ -25,28 +25,87 @@ pub(crate) fn load_metadata(repo: &Path) -> Result<Vec<Metadata>> {
 
     let mut covered_manifests = BTreeSet::new();
     let mut projects = Vec::new();
-    for manifest in manifests {
-        let canonical = fs::canonicalize(&manifest).unwrap_or_else(|_| manifest.clone());
-        if covered_manifests.contains(&comparable_path(&canonical)) {
+    let mut index = 0usize;
+    while index < manifests.len() {
+        let depth = manifests[index].components().count();
+        let mut batch = Vec::new();
+        while index < manifests.len() && manifests[index].components().count() == depth {
+            let manifest = &manifests[index];
+            let canonical = fs::canonicalize(manifest).unwrap_or_else(|_| manifest.clone());
+            if !covered_manifests.contains(&comparable_path(&canonical)) {
+                batch.push(manifest.clone());
+            }
+            index += 1;
+        }
+        if batch.is_empty() {
             continue;
         }
-        #[cfg(windows)]
-        let cargo_manifest = cargo_manifest_path(&manifest);
-        #[cfg(not(windows))]
-        let cargo_manifest = &manifest;
-        let metadata = MetadataCommand::new()
-            .manifest_path(cargo_manifest)
-            .no_deps()
-            .exec()
-            .with_context(|| format!("cargo metadata failed for {}", manifest.display()))?;
-        for package in &metadata.packages {
-            let package_manifest = PathBuf::from(package.manifest_path.as_std_path());
-            let package_manifest = fs::canonicalize(&package_manifest).unwrap_or(package_manifest);
-            covered_manifests.insert(comparable_path(&package_manifest));
+        let batch_results: Vec<Metadata> = if batch.len() == 1 {
+            vec![exec_cargo_metadata(&batch[0])?]
+        } else {
+            let workers = batch
+                .len()
+                .min(
+                    std::thread::available_parallelism()
+                        .map(usize::from)
+                        .unwrap_or(1),
+                )
+                .clamp(1, 8);
+            let mut ordered: Vec<Option<Metadata>> = (0..batch.len()).map(|_| None).collect();
+            let mut buckets: Vec<Vec<(usize, &Path)>> = (0..workers).map(|_| Vec::new()).collect();
+            for (slot, manifest) in batch.iter().enumerate() {
+                buckets[slot % workers].push((slot, manifest.as_path()));
+            }
+            let completed = std::thread::scope(|scope| {
+                let handles = buckets
+                    .into_iter()
+                    .map(|bucket| {
+                        scope.spawn(move || {
+                            bucket
+                                .into_iter()
+                                .map(|(slot, path)| Ok((slot, exec_cargo_metadata(path)?)))
+                                .collect::<Result<Vec<_>>>()
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let mut results = Vec::new();
+                for handle in handles {
+                    results.extend(
+                        handle
+                            .join()
+                            .map_err(|_| anyhow::anyhow!("cargo metadata worker panicked"))??,
+                    );
+                }
+                Ok::<_, anyhow::Error>(results)
+            })?;
+            for (slot, metadata) in completed {
+                ordered[slot] = Some(metadata);
+            }
+            ordered.into_iter().flatten().collect()
+        };
+        for metadata in batch_results {
+            for package in &metadata.packages {
+                let package_manifest = PathBuf::from(package.manifest_path.as_std_path());
+                let package_manifest =
+                    fs::canonicalize(&package_manifest).unwrap_or(package_manifest);
+                covered_manifests.insert(comparable_path(&package_manifest));
+            }
+            projects.push(metadata);
         }
-        projects.push(metadata);
     }
     Ok(projects)
+}
+
+fn exec_cargo_metadata(manifest: &Path) -> Result<Metadata> {
+    #[cfg(windows)]
+    let cargo_manifest = cargo_manifest_path(manifest);
+    #[cfg(not(windows))]
+    let cargo_manifest = manifest;
+    MetadataCommand::new()
+        .manifest_path(cargo_manifest)
+        .no_deps()
+        .exec()
+        .with_context(|| format!("cargo metadata failed for {}", manifest.display()))
 }
 
 #[cfg(windows)]

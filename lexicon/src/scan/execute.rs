@@ -131,6 +131,12 @@ fn execute_incremental(
     let analysis = match run_analysis(host, request) {
         Ok(analysis) => analysis,
         Err(scoped) => {
+            if crate::perf::enabled() {
+                eprintln!(
+                    "[lexicon-perf] scoped_fallback language={} reason={scoped}",
+                    request.language
+                );
+            }
             let full = retry_full(host, request, source_root, Some(&scoped))?;
             return apply_full(store, host, source_root, &plan.language, &full);
         }
@@ -139,7 +145,12 @@ fn execute_incremental(
         let full = retry_full(host, request, source_root, None)?;
         return apply_full(store, host, source_root, &plan.language, &full);
     }
-    if store.requires_full_analysis(&plan.language, &plan.changed_files, &analysis)? {
+    let effective_changed: Vec<String> = analysis
+        .header
+        .changed_files
+        .clone()
+        .unwrap_or_else(|| plan.changed_files.clone());
+    if store.requires_full_analysis(&plan.language, &effective_changed, &analysis)? {
         let full = retry_full(host, request, source_root, None)?;
         return apply_full(store, host, source_root, &plan.language, &full);
     }
@@ -148,7 +159,7 @@ fn execute_incremental(
         return apply_full(store, host, source_root, &plan.language, &full);
     };
     let fingerprint = host.fingerprint(&plan.language)?;
-    let sources = selected_sources(source_root, &plan.changed_files)?;
+    let sources = selected_sources(source_root, &effective_changed)?;
     let storage_started = if plan.language == "go" {
         crate::perf::start()
     } else {
@@ -162,7 +173,7 @@ fn execute_incremental(
         &sources,
         ANALYSIS_CONFIG_ID,
         &fingerprint,
-        &plan.changed_files,
+        &effective_changed,
         &plan.removed_files,
         replace_shared,
     );
@@ -171,7 +182,7 @@ fn execute_incremental(
             "scan.materialize_incremental",
             materialize_started.elapsed(),
             &[
-                ("changed_files", plan.changed_files.len() as u64),
+                ("changed_files", effective_changed.len() as u64),
                 ("removed_files", plan.removed_files.len() as u64),
                 ("shared_replacement", u64::from(replace_shared)),
                 ("failed", u64::from(result.is_err())),

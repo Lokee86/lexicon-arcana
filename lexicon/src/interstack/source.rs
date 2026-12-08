@@ -25,6 +25,45 @@ pub(crate) fn collect_source_files(
     load_sources(&descriptors)
 }
 
+pub(crate) fn load_single_source(
+    root: &Path,
+    relative_path: &str,
+    allowed_languages: &HashSet<String>,
+) -> Result<Option<SourceFile>, ScanExecutionError> {
+    let relative = normalize_source_path(relative_path);
+    if ignored_source_path(&relative) {
+        return Ok(None);
+    }
+    if relative.split('/').rev().skip(1).any(ignored_directory) {
+        return Ok(None);
+    }
+    let path = root.join(&relative);
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| format!(".{}", value.to_ascii_lowercase()))
+        .unwrap_or_default();
+    let Some(language) = source_language(&extension) else {
+        return Ok(None);
+    };
+    if !allowed_languages.contains(language) {
+        return Ok(None);
+    }
+    let metadata = match fs::metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !metadata.is_file() || metadata.len() > 2 * 1024 * 1024 {
+        return Ok(None);
+    }
+    load_source(&SourceDescriptor {
+        path,
+        relative,
+        extension,
+    })
+}
+
 fn walk(
     root: &Path,
     directory: &Path,
@@ -91,8 +130,7 @@ fn load_sources(descriptors: &[SourceDescriptor]) -> Result<Vec<SourceFile>, Sca
                 .map(usize::from)
                 .unwrap_or(1),
         )
-        .min(MAX_SOURCE_LOAD_WORKERS)
-        .max(1);
+        .clamp(1, MAX_SOURCE_LOAD_WORKERS);
     let chunk_size = descriptors.len().div_ceil(workers);
 
     thread::scope(|scope| {
@@ -110,14 +148,10 @@ fn load_sources(descriptors: &[SourceDescriptor]) -> Result<Vec<SourceFile>, Sca
 
         let mut result = Vec::with_capacity(descriptors.len());
         for handle in handles {
-            for file in handle
+            let loaded = handle
                 .join()
-                .map_err(|_| ScanExecutionError::new("Interstack source loader panicked"))??
-            {
-                if let Some(file) = file {
-                    result.push(file);
-                }
-            }
+                .map_err(|_| ScanExecutionError::new("Interstack source loader panicked"))??;
+            result.extend(loaded.into_iter().flatten());
         }
         Ok(result)
     })

@@ -1,7 +1,7 @@
 use super::ast::{Ast, Span};
 use crate::adapters::rust::model::{Context, SourceFile};
 use crate::adapters::rust::paths::{span_start, span_value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const CAPABILITIES: &str = "control-flow,error-handling,calls,source-spans,outcome-obligations";
 const GENERATED_MARKERS: &[&str] = &[
@@ -20,8 +20,13 @@ struct Handler {
     flows: Vec<(&'static str, Span)>,
 }
 
-pub(crate) fn emit(context: &mut Context) {
-    let sources: Vec<SourceFile> = context.sources.values().cloned().collect();
+pub(crate) fn emit(context: &mut Context, emit_files: Option<&BTreeSet<String>>) {
+    let sources: Vec<SourceFile> = context
+        .sources
+        .values()
+        .filter(|source| emit_files.is_none_or(|allowed| allowed.contains(&source.relative)))
+        .cloned()
+        .collect();
     for source in sources {
         if is_generated_semantic_source(&source) {
             continue;

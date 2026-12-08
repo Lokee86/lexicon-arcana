@@ -1,3 +1,4 @@
+mod index;
 mod load;
 mod model;
 mod query;
@@ -7,7 +8,8 @@ use std::collections::BTreeMap;
 use crate::{EdgeRecord, UnresolvedRecord};
 
 pub use model::{
-    LookupDirection, LookupEdge, LookupError, LookupNode, LookupReference, LookupUnresolved,
+    FindFilter, LookupDirection, LookupEdge, LookupError, LookupNode, LookupReference,
+    LookupUnresolved,
 };
 
 #[derive(Debug, Clone)]

@@ -3,7 +3,14 @@ use crate::adapters::rust::model::{Context, FunctionInfo, ValueSet};
 use crate::adapters::rust::resolve::{
     clean_path, resolve_qns, resolve_trait_ids, resolve_type_ids,
 };
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+
+thread_local! {
+    static TYPE_PARSER: RefCell<Option<tree_sitter::Parser>> = const { RefCell::new(None) };
+    static TYPE_SHAPE_CACHE: RefCell<HashMap<String, Rc<TypeShape>>> = RefCell::new(HashMap::new());
+}
 
 #[derive(Clone)]
 pub(crate) enum TypeShape {
@@ -99,14 +106,16 @@ fn lower(node: Ast<'_>) -> TypeShape {
 }
 fn parse_type(text: &str) -> TypeShape {
     let source = format!("type __Lexicon = {text};");
-    let mut parser = tree_sitter::Parser::new();
-    if parser
-        .set_language(&tree_sitter_rust::LANGUAGE.into())
-        .is_err()
-    {
-        return TypeShape::Unknown;
-    }
-    let Some(tree) = parser.parse(&source, None) else {
+    let tree = TYPE_PARSER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let parser = slot.get_or_insert_with(|| {
+            let mut parser = tree_sitter::Parser::new();
+            let _ = parser.set_language(&tree_sitter_rust::LANGUAGE.into());
+            parser
+        });
+        parser.parse(&source, None)
+    });
+    let Some(tree) = tree else {
         return TypeShape::Unknown;
     };
     if tree.root_node().has_error() {
@@ -132,21 +141,15 @@ fn value_from_type_inner(
     function: &FunctionInfo,
     aliases: &mut BTreeSet<String>,
 ) -> ValueSet {
-    let shape = {
-        let cached = context
-            .type_shapes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        cached.get(text).cloned()
-    };
-    let shape = shape.unwrap_or_else(|| {
-        let value = parse_type(text);
-        context
-            .type_shapes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(text.to_owned(), value.clone());
-        value
+    let shape = TYPE_SHAPE_CACHE.with(|cache| {
+        if let Some(existing) = cache.borrow().get(text) {
+            return Rc::clone(existing);
+        }
+        let parsed = Rc::new(parse_type(text));
+        cache
+            .borrow_mut()
+            .insert(text.to_owned(), Rc::clone(&parsed));
+        parsed
     });
     value_from_shape(context, &shape, function, aliases)
 }

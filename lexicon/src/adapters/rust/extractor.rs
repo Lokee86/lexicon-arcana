@@ -54,7 +54,7 @@ pub(crate) fn extract(context: &mut Context) {
             );
         }
     }
-    crate::adapters::rust::relationships::finalize(context);
+    crate::adapters::rust::relationships::finalize_structure(context);
 }
 
 pub(crate) fn process_file(
@@ -83,13 +83,15 @@ pub(crate) fn process_file(
         return;
     }
     let Some(source) = context.sources.get(path).cloned() else {
-        context.facts.add_unresolved(
-            owner,
-            "contains",
-            &relative_path(&context.repo, path),
-            "missing-target",
-            None,
-        );
+        if !context.incremental {
+            context.facts.add_unresolved(
+                owner,
+                "contains",
+                &relative_path(&context.repo, path),
+                "missing-target",
+                None,
+            );
+        }
         return;
     };
     let file_id = stable_id("rust", "file", &source.relative);

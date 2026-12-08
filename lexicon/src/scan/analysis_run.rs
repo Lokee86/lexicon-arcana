@@ -45,6 +45,20 @@ pub(crate) fn retry_full(
     full.mode = AdapterMode::Full;
     full.changed_files.clear();
     full.removed_files.clear();
+    let full_plan = AnalysisPlan {
+        language: request.language.clone(),
+        full: true,
+        known_present: true,
+        changed_files: Vec::new(),
+        added_files: Vec::new(),
+        removed_files: Vec::new(),
+        context_files: Vec::new(),
+    };
+    if let Ok(execution) = super::execution_plan(source_root, &full_plan) {
+        full.workers = execution.active_workers;
+        full.shards = execution.logical_shards;
+        full.merge_fan_in = execution.merge_fan_in;
+    }
 
     let analysis = run_analysis(host, &full).map_err(|error| {
         if let Some(scoped) = scoped_error {

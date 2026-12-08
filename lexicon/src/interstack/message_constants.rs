@@ -24,6 +24,7 @@ impl Resolver<'_> {
                 let Some(capture) = pattern.captures(line) else {
                     continue;
                 };
+                self.file_signaled = true;
                 self.constants
                     .entry(capture[1].to_owned())
                     .or_default()

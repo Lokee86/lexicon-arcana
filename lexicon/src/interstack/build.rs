@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{Map, Value};
@@ -8,8 +9,10 @@ use crate::{
 };
 
 use super::{
-    ADAPTER_VERSION, LANGUAGE, Summary, adapter_fingerprint, node_loading::library_from_entry,
-    resolve,
+    ADAPTER_VERSION, LANGUAGE, Summary, adapter_fingerprint,
+    node_loading::library_from_entry_with_signatures,
+    proof::{InterstackProof, try_verify_noop},
+    resolver::resolve_detailed,
 };
 
 pub fn interstack_drifted(manifest: &SnapshotManifest) -> bool {
@@ -48,6 +51,26 @@ pub fn refresh_interstack(
         return Ok((manifest.without_language(LANGUAGE), Summary::default()));
     }
 
+    let fingerprint = adapter_fingerprint();
+    if let Some(previous) = manifest.language(LANGUAGE)
+        && let Some((updated_proof, checked_files)) =
+            try_verify_noop(store, source_root, previous, &ordinary, &fingerprint)?
+    {
+        updated_proof.save(store, &previous.shared_object_id);
+        if let Some(total_started) = total_started {
+            crate::perf::emit(
+                "interstack.total",
+                total_started.elapsed(),
+                &[
+                    ("objects", checked_files as u64),
+                    ("nodes", 0),
+                    ("reused", 1),
+                ],
+            );
+        }
+        return Ok((manifest, Summary::default()));
+    }
+
     let load_started = crate::perf::start();
     let object_count = ordinary
         .iter()
@@ -56,10 +79,13 @@ pub fn refresh_interstack(
                 + usize::from(!entry.shared_object_id.is_empty())
         })
         .sum::<usize>();
-    let libraries = ordinary
-        .iter()
-        .map(|entry| library_from_entry(store, entry))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut libraries = Vec::with_capacity(ordinary.len());
+    let mut per_language_signatures = BTreeMap::new();
+    for entry in &ordinary {
+        let (library, signatures) = library_from_entry_with_signatures(store, entry)?;
+        per_language_signatures.insert(entry.language.clone(), signatures);
+        libraries.push(library);
+    }
     let node_count = libraries
         .iter()
         .map(|library| library.nodes.len())
@@ -77,7 +103,7 @@ pub fn refresh_interstack(
     }
 
     let resolve_started = crate::perf::start();
-    let result = resolve(source_root, &libraries)?;
+    let (result, proof_inputs) = resolve_detailed(source_root, &libraries)?;
     if let Some(resolve_started) = resolve_started {
         crate::perf::emit(
             "interstack.resolution",
@@ -90,11 +116,19 @@ pub fn refresh_interstack(
         );
     }
 
+    let repository = result.repository.clone();
     let summary = result.summary.clone();
     let materialize_started = crate::perf::start();
     let analysis = analysis_from_result(result)?;
-    let entry =
-        store.build_shared_language(&analysis, ANALYSIS_CONFIG_ID, &adapter_fingerprint())?;
+    let entry = store.build_shared_language(&analysis, ANALYSIS_CONFIG_ID, &fingerprint)?;
+    let proof = InterstackProof::build(
+        fingerprint,
+        repository,
+        &ordinary,
+        &per_language_signatures,
+        proof_inputs,
+    );
+    proof.save(store, &entry.shared_object_id);
     if let Some(materialize_started) = materialize_started {
         crate::perf::emit(
             "interstack.materialization",
@@ -109,6 +143,7 @@ pub fn refresh_interstack(
             &[
                 ("objects", object_count as u64),
                 ("nodes", node_count as u64),
+                ("reused", 0),
             ],
         );
     }

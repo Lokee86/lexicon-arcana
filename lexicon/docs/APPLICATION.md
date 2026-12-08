@@ -16,7 +16,7 @@ Lexicon keeps the most recently observed relevant repository state. It does not 
 
 ## Runtime model
 
-Lexicon is primarily a one-shot CLI. The recommended Go runtime at `758af9d` provides `init`, `scan`, `rebuild`, `languages`, `export`, `gc`, `consumer`, `status`, `doctor`, and `version` as bounded operations. The Rust migration CLI additionally provides `find`, `show`, `refs`, and `calls`; those four commands are not part of the recommended Go operator surface.
+Lexicon is primarily a one-shot Rust CLI (`lexicon-cli`) backed by the `lexicon` Rust library. It provides `init`, `scan`, `demon`, `rebuild`, `languages`, `export`, `gc`, `consumer`, `status`, `doctor`, `find`, `show`, `refs`, `calls`, and `version` as bounded operations. The historical Go reference at `758af9d` remains available for C# and Java repositories not yet registered in the Rust host.
 
 `lexicon demon` is an optional watch mode. It remains active only to translate filesystem events and periodic reconciliation into the same locked scan transaction used by `lexicon scan`. Snapshot consumers do not depend on the watch process and can read any published snapshot after Lexicon exits.
 
@@ -67,16 +67,14 @@ lexicon consumer run [--repo PATH] --name NAME [--snapshot ID]
 lexicon version
 ```
 
-Rust migration CLI additions:
+Direct semantic lookup commands:
 
 ```text
-lexicon find QUERY [--repo PATH] [--snapshot ID] [--limit N]
-lexicon show SELECTOR [--repo PATH] [--snapshot ID]
-lexicon refs SELECTOR [--repo PATH] [--snapshot ID] [--limit N]
-lexicon calls SELECTOR [--repo PATH] [--snapshot ID] [--limit N]
+lexicon find QUERY [--repo PATH] [--snapshot ID] [--limit N] [--kind KIND] [--lang LANG] [--path PATH] [--all] [--json] [--no-refresh]
+lexicon show SELECTOR [--repo PATH] [--snapshot ID] [--json] [--no-refresh]
+lexicon refs SELECTOR [--repo PATH] [--snapshot ID] [--limit N] [--json] [--no-refresh]
+lexicon calls SELECTOR [--repo PATH] [--snapshot ID] [--limit N] [--json] [--no-refresh]
 ```
-
-The migration-only commands above are not available in the recommended Go runtime at `758af9d`.
 
 `lexicon init` creates `.lexicon/repo`, performs complete analysis for the selected detected languages, creates the initial private state commit, and publishes an immutable analysis snapshot. Omitting `--languages` or using `all` enables every supported language.
 
@@ -90,7 +88,7 @@ The migration-only commands above are not available in the recommended Go runtim
 
 `lexicon export` reconstructs verified standalone JSONL libraries. `lexicon gc` deletes only unreachable snapshots and objects while preserving retention and consumer pins. Consumer commands manage and invoke deterministic post-publication hooks.
 
-In the Rust migration CLI, `lexicon find` performs bounded deterministic matching over node names, qualified names, paths, and kinds. `lexicon show` resolves an exact node ID, qualified name, name, or path and rejects ambiguous selectors. `lexicon refs` reports direct incoming/outgoing relationships plus unresolved outgoing evidence; `lexicon calls` restricts that one-hop view to `calls`, `possible-calls`, and `calls-endpoint` without merging their semantics. These commands are migration/development surfaces for now. Normal Go-runtime users should use Arcana for query work.
+`lexicon find` performs bounded deterministic matching over node names, qualified names, paths, and kinds using a snapshot-bound flat lookup index (`.lexicon/lookup-index/<snapshot>.bin`), ranking primary declarations first and filtering local variables/parameters by default unless `--all` or an explicit `--kind` is passed. `lexicon show` resolves an exact node ID, qualified name, name, or path and rejects ambiguous selectors. `lexicon refs` reports direct incoming/outgoing relationships plus unresolved outgoing evidence; `lexicon calls` restricts that one-hop view to `calls`, `possible-calls`, and `calls-endpoint` without merging their semantics. When targeting `CURRENT` on an initialized repository, all four lookup commands automatically perform a pre-query incremental refresh (notifying registered consumers only when a new snapshot is published) unless `--no-refresh` is passed. Multi-hop traversal, reachability, and impact analysis remain Arcana-owned.
 
 ## Private state repository
 
@@ -100,6 +98,9 @@ In the Rust migration CLI, `lexicon find` performs bounded deterministic matchin
     CURRENT
     LOCK
     PENDING              # transient crash-recovery record
+    mirror-stat-v1       # derived working-tree/mirror stat cache (racy-stat guarded)
+    interstack-proofs/   # snapshot-bound interstack no-op verification proofs
+    lookup-index/        # snapshot-bound flat symbol lookup cache
     consumers/
         arcana.json
     consumer-state/

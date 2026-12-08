@@ -38,24 +38,20 @@ Lexicon owns language semantics. Arcana owns graph semantics. Keeping those doma
 
 ## Quick start
 
-For normal use, use the last optimized Go Lexicon implementation. The Rust port is still under active migration and is not yet the recommended operator path because its optimization work is incomplete.
-
-The pinned Go reference revision is `758af9daf6e71fc0a7ebb837875efe366f6403fd`. From that checkout:
+Build both **Lexicon** and **Arcana** with Cargo (single Rust toolchain):
 
 ```text
-cd lexicon
-go build -o ../bin/lexicon ./cmd/lexicon
-cd ..
+cargo build --release --locked --manifest-path lexicon-cli/Cargo.toml
 cargo build --release --locked --manifest-path arcana/Cargo.toml
 ```
 
-Initialize repository semantic state:
+Initialize repository semantic state once:
 
 ```text
-bin/lexicon init --repo /path/to/repository --adapters lexicon/adapters
+lexicon-cli/target/release/lexicon init --repo /path/to/repository --adapters lexicon/adapters
 ```
 
-Synchronize Arcana from the published Lexicon snapshot and optionally register it for later Lexicon publications:
+Synchronize Arcana from the published Lexicon snapshot and register it for automatic updates after Lexicon publications:
 
 ```text
 arcana/target/release/arcana sync \
@@ -64,13 +60,22 @@ arcana/target/release/arcana sync \
   --register
 ```
 
-Later semantic updates use the normal Lexicon lifecycle:
+Query symbols and direct relationships directly with automatic pre-query refresh (pass `--no-refresh` to read the existing snapshot without checking the working tree):
 
 ```text
-bin/lexicon scan --repo /path/to/repository
+lexicon find ScanEngine --repo /path/to/repository --kind type
+lexicon show ScanEngine --repo /path/to/repository
+lexicon refs ScanEngine --repo /path/to/repository
+lexicon calls ScanEngine --repo /path/to/repository
 ```
 
-See the [installation guide](docs/reference/installation.md) for the supported Go operator path and the separate Rust migration/development path.
+Explicit manual scans remain available when desired:
+
+```text
+lexicon scan --repo /path/to/repository
+```
+
+For legacy C# or Java repositories not yet registered in the Rust host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. See the [installation guide](docs/reference/installation.md) for full build and install details.
 
 For the day-to-day operator workflow, generated-state guidance, and troubleshooting, see the [Lexicon how-to](lexicon/docs/HOWTO.md) and [Arcana how-to](arcana/docs/HOWTO.md).
 
@@ -144,9 +149,8 @@ Historical Grimoire benchmark results remain intentionally preserved.
 Current component-owned verification lives under the component roots:
 
 ```text
-cd lexicon
-go test ./...
-
+cargo test --all-targets --locked --manifest-path lexicon/Cargo.toml
+cargo test --all-targets --locked --manifest-path lexicon-cli/Cargo.toml
 cargo test --all-targets --locked --manifest-path arcana/Cargo.toml
 ```
 

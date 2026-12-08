@@ -2,10 +2,15 @@ use crate::adapters::rust::ast::Ast;
 use crate::adapters::rust::model::{Context, FunctionInfo};
 use crate::adapters::rust::paths::span_value;
 use crate::adapters::rust::resolve;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) fn emit(context: &mut Context) {
-    let functions: Vec<FunctionInfo> = context.functions.values().cloned().collect();
+pub(crate) fn emit(context: &mut Context, emit_files: Option<&BTreeSet<String>>) {
+    let functions: Vec<FunctionInfo> = context
+        .functions
+        .values()
+        .filter(|function| emit_files.is_none_or(|allowed| allowed.contains(&function.source_path)))
+        .cloned()
+        .collect();
     for function in functions {
         emit_function(context, &function);
     }

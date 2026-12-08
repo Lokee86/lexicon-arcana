@@ -4,6 +4,7 @@ use crate::{
     AdapterHost, Change, RecoveryOutcome, SnapshotManifest, SourceMirror, StateRepository,
     StorageError, Store,
     interstack::{interstack_drifted, refresh_interstack},
+    repository::{SyncSummary, mirror_stat::path_stamp},
 };
 
 use super::engine_support::{adapter_fingerprints, languages_in_tree};
@@ -34,7 +35,8 @@ impl ScanEngine {
         host: AdapterHost,
         enabled_languages: Vec<String>,
     ) -> Self {
-        let mirror = SourceMirror::new(git.root().join("source"));
+        let mirror = SourceMirror::new(git.root().join("source"))
+            .with_stat_cache(store.root().join("mirror-stat-v1"));
         Self {
             repository: repository.into(),
             git,
@@ -46,11 +48,19 @@ impl ScanEngine {
     }
 
     pub fn scan(&self) -> Result<ScanReport, ScanExecutionError> {
-        self.scan_with(|mirror, repository| mirror.sync_all(repository))
+        let index_stamp = path_stamp(&self.git.git_index_path());
+        self.scan_with(|mirror, repository, head| {
+            mirror
+                .sync_all_detailed(repository, head, index_stamp)
+                .map(Some)
+        })
     }
 
     pub fn scan_paths(&self, paths: &[PathBuf]) -> Result<ScanReport, ScanExecutionError> {
-        self.scan_with(|mirror, repository| mirror.sync_paths(repository, paths))
+        self.scan_with(|mirror, repository, _| {
+            mirror.sync_paths(repository, paths)?;
+            Ok(None)
+        })
     }
 
     pub fn store(&self) -> &Store {
@@ -63,7 +73,11 @@ impl ScanEngine {
 
     fn scan_with(
         &self,
-        synchronize: impl FnOnce(&SourceMirror, &Path) -> Result<(), crate::RepositoryError>,
+        synchronize: impl FnOnce(
+            &SourceMirror,
+            &Path,
+            Option<&str>,
+        ) -> Result<Option<SyncSummary>, crate::RepositoryError>,
     ) -> Result<ScanReport, ScanExecutionError> {
         let scan_started = crate::perf::start();
         let lock_started = crate::perf::start();
@@ -77,24 +91,39 @@ impl ScanEngine {
             | RecoveryOutcome::Discarded
             | RecoveryOutcome::Published(_) => {}
         }
-        self.git.reset_index()?;
 
-        let (current_id, manifest) = self.load_manifest()?;
+        let (current_id, manifest) = self.load_manifest_with_head(head.as_deref())?;
         let legacy_removed = remove_legacy_library(self.git.root())?;
-        synchronize(&self.mirror, &self.repository)?;
+        let sync_summary = synchronize(&self.mirror, &self.repository, head.as_deref())?;
+        let fast_clean = !legacy_removed
+            && sync_summary
+                .as_ref()
+                .is_some_and(|summary| summary.clean_against_committed_head);
+
         let change_detection_started = crate::perf::start();
-        self.git.stage_source()?;
-        let changes = self.git.source_changes()?;
+        let changes = if fast_clean {
+            Vec::new()
+        } else {
+            self.git.reset_index()?;
+            self.git.stage_source()?;
+            self.git.source_changes()?
+        };
         if let Some(change_detection_started) = change_detection_started {
             crate::perf::emit(
                 "scan.source_change_detection",
                 change_detection_started.elapsed(),
-                &[("changed_files", changes.len() as u64)],
+                &[
+                    ("changed_files", changes.len() as u64),
+                    ("fast_clean", u64::from(fast_clean)),
+                ],
             );
         }
 
         let planning_started = crate::perf::start();
-        let present_languages = languages_in_tree(self.mirror.root())?;
+        let present_languages = match &sync_summary {
+            Some(summary) => summary.present_languages.clone(),
+            None => languages_in_tree(self.mirror.root())?,
+        };
         let fingerprints = adapter_fingerprints(&self.host, &manifest)?;
         let input = PlanningInput {
             changes: changes.clone(),
@@ -133,7 +162,11 @@ impl ScanEngine {
             && !interstack_drift
             && let Some(id) = current_id
         {
-            self.verify_current_state(&plan.manifest)?;
+            if !fast_clean && let (Some(summary), Some(committed_head)) = (sync_summary, head) {
+                let index_stamp = path_stamp(&self.git.git_index_path());
+                self.mirror
+                    .save_committed_stat(summary.stat_entries, committed_head, index_stamp);
+            }
             if let Some(scan_started) = scan_started {
                 crate::perf::emit(
                     "scan.total",
@@ -169,7 +202,12 @@ impl ScanEngine {
         }
         let (manifest, _) = refresh_interstack(&self.store, self.mirror.root(), manifest)?;
         let publication_started = crate::perf::start();
-        let snapshot_id = self.commit_manifest(manifest)?;
+        let (snapshot_id, committed_head) = self.commit_manifest_with_head(manifest)?;
+        if let Some(summary) = sync_summary {
+            let index_stamp = path_stamp(&self.git.git_index_path());
+            self.mirror
+                .save_committed_stat(summary.stat_entries, committed_head, index_stamp);
+        }
         if let Some(publication_started) = publication_started {
             crate::perf::emit("scan.publication", publication_started.elapsed(), &[]);
         }
@@ -190,14 +228,22 @@ impl ScanEngine {
     pub(super) fn load_manifest(
         &self,
     ) -> Result<(Option<String>, SnapshotManifest), ScanExecutionError> {
+        let head = self.git.head_option()?;
+        self.load_manifest_with_head(head.as_deref())
+    }
+
+    fn load_manifest_with_head(
+        &self,
+        head: Option<&str>,
+    ) -> Result<(Option<String>, SnapshotManifest), ScanExecutionError> {
         match self.store.current() {
             Ok((id, manifest)) => {
-                if let Some(head) = self.git.head_option()?
+                if let Some(head) = head
                     && manifest.state_commit != head
                 {
                     if legacy_library_exists(self.git.root())
                         && let Ok(migrated) =
-                            build_legacy_manifest(&self.store, self.git.root(), &head, &self.host)
+                            build_legacy_manifest(&self.store, self.git.root(), head, &self.host)
                     {
                         let id = self.store.publish(&migrated)?;
                         return Ok((Some(id), migrated));
@@ -207,14 +253,18 @@ impl ScanEngine {
                         manifest.state_commit, head
                     )));
                 }
-                self.verify_current_state(&manifest)?;
+                if head.is_none() && !manifest.state_commit.is_empty() {
+                    return Err(ScanExecutionError::new(
+                        "Lexicon snapshot references private state but the state repository has no commit",
+                    ));
+                }
                 Ok((Some(id), manifest))
             }
             Err(StorageError::NoCurrentSnapshot) => {
-                if let Some(head) = self.git.head_option()?
+                if let Some(head) = head
                     && legacy_library_exists(self.git.root())
                     && let Ok(migrated) =
-                        build_legacy_manifest(&self.store, self.git.root(), &head, &self.host)
+                        build_legacy_manifest(&self.store, self.git.root(), head, &self.host)
                 {
                     let id = self.store.publish(&migrated)?;
                     return Ok((Some(id), migrated));
@@ -232,24 +282,10 @@ impl ScanEngine {
         }
     }
 
-    fn verify_current_state(&self, manifest: &SnapshotManifest) -> Result<(), ScanExecutionError> {
-        let head = self.git.head_option()?;
-        match head {
-            Some(head) if manifest.state_commit != head => Err(ScanExecutionError::new(format!(
-                "Lexicon snapshot state {} does not match private state {}",
-                manifest.state_commit, head
-            ))),
-            None if !manifest.state_commit.is_empty() => Err(ScanExecutionError::new(
-                "Lexicon snapshot references private state but the state repository has no commit",
-            )),
-            _ => Ok(()),
-        }
-    }
-
-    pub(super) fn commit_manifest(
+    pub(super) fn commit_manifest_with_head(
         &self,
         manifest: SnapshotManifest,
-    ) -> Result<String, ScanExecutionError> {
+    ) -> Result<(String, String), ScanExecutionError> {
         let staged = crate::perf::start();
         if staged.is_some() {
             crate::perf::emit(
@@ -265,7 +301,7 @@ impl ScanEngine {
 
         let git_state = crate::perf::start();
         let base = self.git.head_option()?.unwrap_or_default();
-        let commit_required = !self.git.has_head() || self.git.has_staged_changes();
+        let commit_required = base.is_empty() || self.git.has_staged_changes();
         if let Some(git_state) = git_state {
             crate::perf::emit("scan.publication_git_state", git_state.elapsed(), &[]);
         }
@@ -318,6 +354,6 @@ impl ScanEngine {
                 &[("failed", u64::from(result.is_err()))],
             );
         }
-        result
+        result.map(|snapshot_id| (snapshot_id, head))
     }
 }

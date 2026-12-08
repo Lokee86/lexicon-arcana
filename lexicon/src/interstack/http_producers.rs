@@ -39,6 +39,7 @@ impl Resolver<'_> {
                     span: Some(line_span(&file.path, index + 1, line)),
                     evidence: line.trim().to_owned(),
                 };
+                self.file_signaled = true;
                 self.http_providers
                     .entry(owner.name.clone())
                     .or_default()
@@ -78,6 +79,7 @@ impl Resolver<'_> {
                     .cloned()
                     .unwrap_or_default();
                 if let Some(provider) = unique_http_provider(&providers) {
+                    self.file_signaled = true;
                     self.http_sources.push(HttpProducer {
                         source_id: owner.id.clone(),
                         method: method.clone(),
@@ -125,6 +127,7 @@ impl Resolver<'_> {
         if normalized.is_empty() {
             return;
         }
+        self.file_signaled = true;
         self.http_sources.push(HttpProducer {
             source_id: source_id.to_owned(),
             method: method.to_owned(),

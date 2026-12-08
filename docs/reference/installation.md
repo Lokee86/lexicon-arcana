@@ -8,54 +8,39 @@ Define installation and source-build behavior for the active Lexicon + Arcana pr
 
 ## Overview
 
-For normal Lexicon use, use the last optimized Go implementation pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. The Rust Lexicon port is still under active migration and is not yet the recommended operator runtime because its optimization work is incomplete.
+Both **Lexicon** (`lexicon-cli` + `lexicon`) and **Arcana** (`arcana`) build and run as native Rust binaries from a single Cargo toolchain. Grimoire itself is retired and is not required at runtime.
 
-Arcana remains the current Rust graph component. Grimoire itself is retired and is not required at runtime.
+For legacy C# or Java repositories not yet registered in the Rust adapter host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`.
 
 ## Prerequisites
 
-The recommended Go Lexicon source build requires Go 1.26.5 plus the language runtimes needed by its adapters. Arcana requires Rust 1.90 or newer. Node.js 22 is required for the TypeScript adapter, with the other adapter-specific runtimes documented by Lexicon.
+Building Lexicon and Arcana from source requires Rust 1.90 or newer (plus any language-native runtimes needed by external frontend helpers, such as Go for `lexicon-go-semantic` and Node.js 22 for the TypeScript adapter).
 
-The shared root packaging workflow currently produces the Rust Lexicon migration binary; do not treat that bundle as the preferred Lexicon runtime until the optimization gap is closed.
+## Recommended installation
 
-## Recommended Lexicon installation
-
-Check out the pinned optimized Go revision:
-
-```text
-758af9daf6e71fc0a7ebb837875efe366f6403fd
-```
-
-From that checkout, build Lexicon from `lexicon/`:
+Build both executables from the repository root:
 
 ```bash
-go build -o ../bin/lexicon ./cmd/lexicon
-```
-
-Build Arcana separately from the repository root:
-
-```bash
+cargo build --release --locked --manifest-path lexicon-cli/Cargo.toml
 cargo build --release --locked --manifest-path arcana/Cargo.toml
 ```
 
-Place the resulting `lexicon` and `arcana` executables on `PATH` or invoke them by explicit path. Keep the Lexicon adapter tree available through the checkout, an adjacent packaged layout, `--adapters`, or `LEXICON_ADAPTERS`.
+Place `lexicon-cli/target/release/lexicon` and `arcana/target/release/arcana` on `PATH` or invoke them by explicit path. Keep the Lexicon adapter tree available through the checkout, an adjacent packaged layout, `--adapters`, or `LEXICON_ADAPTERS`.
 
-## Rust migration bundle
+## Combined bundle
 
-The current shared `scripts/workflow.py` build/release path packages the Rust Lexicon migration binary together with Arcana. It remains useful for migration testing and integration work, but it is not the recommended Lexicon runtime until its optimization work is complete.
+The shared `scripts/workflow.py` build/release path packages the Rust Lexicon binary, adapters, production skill, and Arcana together.
 
 ## Component selection
 
-Arcana may be built and installed independently of Lexicon. For Lexicon, prefer the pinned Go runtime above rather than the current Rust bundle.
-
-The shared migration installer still supports component selection for development/testing:
+Lexicon and Arcana may be built and installed independently:
 
 ```bash
-python install.py --bin-dir /path/on/your/PATH --component lexicon
-python install.py --bin-dir /path/on/your/PATH --component arcana
+python scripts/install.py --bin-dir /path/on/your/PATH --component lexicon
+python scripts/install.py --bin-dir /path/on/your/PATH --component arcana
 ```
 
-A `lexicon` installed this way is the Rust migration binary, not the current operator recommendation. `grimoire` is not a valid component and no Grimoire runtime is installed.
+`grimoire` is not a valid component and no Grimoire runtime is installed.
 
 ## Verify the installation
 
@@ -90,31 +75,23 @@ Arcana can also be synchronized explicitly when needed.
 
 ## Source build
 
-Recommended Lexicon runtime:
+Lexicon and Arcana:
 
 ```bash
-git checkout 758af9daf6e71fc0a7ebb837875efe366f6403fd
-cd lexicon
-go build -o ../bin/lexicon ./cmd/lexicon
-```
-
-Arcana:
-
-```bash
-cd ..
+cargo build --release --locked --manifest-path lexicon-cli/Cargo.toml
 cargo build --release --locked --manifest-path arcana/Cargo.toml
+cargo test --all-targets --locked --manifest-path lexicon/Cargo.toml
+cargo test --all-targets --locked --manifest-path lexicon-cli/Cargo.toml
 cargo test --all-targets --locked --manifest-path arcana/Cargo.toml
 ```
 
-For Rust Lexicon migration development, use the current branch and run:
+Or via the combined workflow:
 
 ```bash
-python scripts/workflow.py build --version 0.1.0-dev --component lexicon
-cargo test --all-targets --locked --manifest-path lexicon/Cargo.toml
-cargo test --all-targets --locked --manifest-path lexicon-cli/Cargo.toml
+python scripts/workflow.py build --version 0.1.0-dev
 ```
 
-The migration workflow defaults to one worker across Go and Cargo. Use `--jobs N` only when additional concurrency is intentional.
+For historical Go-runtime C#/Java parity only, check out `758af9daf6e71fc0a7ebb837875efe366f6403fd` and build `./cmd/lexicon` with Go.
 
 ## Agent integration
 

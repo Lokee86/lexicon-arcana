@@ -14,21 +14,19 @@ The normal lifecycle is: install Lexicon, initialize a repository once, inspect 
 
 ## 1. Install and verify
 
-For normal use, install or build the last optimized Go Lexicon implementation. The Rust port remains a migration/development target and is not yet the recommended operator runtime because its optimization work is incomplete.
-
-The pinned Go reference revision is `758af9daf6e71fc0a7ebb837875efe366f6403fd`. Build it from the `lexicon/` directory:
+Build the Rust `lexicon` CLI from the repository root:
 
 ```text
-go build -o ../bin/lexicon ./cmd/lexicon
+cargo build --release --locked --manifest-path lexicon-cli/Cargo.toml
 ```
 
 Then verify:
 
 ```text
-../bin/lexicon version
+lexicon-cli/target/release/lexicon version
 ```
 
-The shared [installation guide](../../docs/reference/installation.md) documents the Go operator path and the separate Rust migration path.
+For legacy C# or Java repositories not yet registered in the Rust host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. See the shared [installation guide](../../docs/reference/installation.md) for combined bundle installation.
 
 ## 2. Initialize a repository
 
@@ -65,11 +63,20 @@ Use `status` for the current snapshot, detected/enabled languages, and consumers
 
 ## 4. Inspect semantic structure
 
-The recommended Go runtime at `758af9d` does not include the newer Rust-migration-only `find`, `show`, `refs`, or `calls` commands.
+Query published semantic symbols and direct one-hop relationships directly with Lexicon:
 
-For normal operator work, publish the Lexicon snapshot and use Arcana for symbol resolution, relationships, traversal, reachability, impact, call chains, and architecture queries. See [Arcana operator how-to](../../arcana/docs/HOWTO.md).
+```text
+lexicon find <query> --repo /path/to/repository [--kind KIND] [--lang LANG] [--path PATH] [--all] [--limit N] [--json] [--no-refresh]
+lexicon show <selector> --repo /path/to/repository [--json] [--no-refresh]
+lexicon refs <selector> --repo /path/to/repository [--limit N] [--json] [--no-refresh]
+lexicon calls <selector> --repo /path/to/repository [--limit N] [--json] [--no-refresh]
+```
 
-When a consumer needs raw normalized facts instead of graph queries, use `lexicon export`.
+By default, lookup commands against `CURRENT` automatically run a fast pre-query refresh against working-tree edits (and notify registered consumers such as Arcana when a new snapshot is published). Pass `--no-refresh` to inspect the existing snapshot without scanning. `lexicon find` ranks primary declarations first and omits local variables/parameters unless `--all` or `--kind variable`/`--kind parameter` is passed.
+
+For multi-hop traversal, reachability, impact analysis, call chains, and architecture summaries, use Arcana. See [Arcana operator how-to](../../arcana/docs/HOWTO.md).
+
+When a consumer needs raw normalized facts instead of direct lookup or graph queries, use `lexicon export`.
 
 ## 5. Refresh after source changes
 

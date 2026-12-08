@@ -1,48 +1,151 @@
 use super::call_model::CallEvent;
+use super::call_support::with_return_target_tracking;
 use super::flow::Analyzer;
 use super::model::{Context, FunctionInfo, ValueSet};
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, btree_map::Entry};
 use std::thread;
 
 #[derive(Default)]
 struct Propagation {
-    returns: BTreeMap<String, ValueSet>,
+    returns: Vec<(usize, ValueSet)>,
     parameters: BTreeMap<(String, usize), ValueSet>,
     captures: BTreeMap<(String, String), ValueSet>,
+    reads: Vec<(usize, HashSet<String>)>,
 }
 
-pub(crate) fn analyze(context: &mut Context) {
+pub(crate) fn analyze(context: &mut Context, emit_files: Option<&BTreeSet<String>>) {
+    let function_ids: Vec<String> = context.functions.keys().cloned().collect();
+    if function_ids.is_empty() {
+        return;
+    }
+    let id_to_index: HashMap<String, usize> = function_ids
+        .iter()
+        .enumerate()
+        .map(|(index, id)| (id.clone(), index))
+        .collect();
+
+    let mut callers_of: HashMap<String, HashSet<usize>> = HashMap::new();
+    let mut dirty: Vec<usize> = (0..function_ids.len()).collect();
+    let mut iterations = 0u64;
+    let mut total_evaluated = 0u64;
+
     for _ in 0..16 {
-        let fragments = scan_functions(context, |context, functions| {
+        if dirty.is_empty() {
+            break;
+        }
+        iterations += 1;
+        let iter_started = crate::perf::start();
+        let iter_dirty = dirty.len() as u64;
+        total_evaluated += iter_dirty;
+        let fragments = scan_indices(context, &function_ids, &dirty, |context, batch| {
             let mut fragment = Propagation::default();
-            for function in functions {
-                let result = Analyzer::new(context, function, false).run();
-                fragment
-                    .returns
-                    .insert(function.id.clone(), result.return_value);
+            for &(index, function) in batch {
+                let (result, read_targets) =
+                    with_return_target_tracking(|| Analyzer::new(context, function, false).run());
+                fragment.returns.push((index, result.return_value));
                 merge_values(&mut fragment.parameters, result.parameter_updates);
                 merge_values(&mut fragment.captures, result.capture_updates);
+                if !read_targets.is_empty() {
+                    fragment.reads.push((index, read_targets));
+                }
             }
             fragment
         });
 
-        let mut returns = BTreeMap::new();
-        let mut changed = false;
-        for mut fragment in fragments {
-            returns.append(&mut fragment.returns);
-            changed |= merge_values(&mut context.propagated_parameters, fragment.parameters);
-            changed |= merge_values(&mut context.propagated_captures, fragment.captures);
+        let mut next_dirty = BTreeSet::new();
+        let mut changed_return_ids = Vec::new();
+        for fragment in fragments {
+            for (index, read_targets) in fragment.reads {
+                for target in read_targets {
+                    callers_of.entry(target).or_default().insert(index);
+                }
+            }
+            for (index, value) in fragment.returns {
+                let id = &function_ids[index];
+                let changed = match context.return_values.get(id) {
+                    Some(previous) => previous != &value,
+                    None => true,
+                };
+                if changed {
+                    context.return_values.insert(id.clone(), value);
+                    changed_return_ids.push(id.clone());
+                }
+            }
+            for ((target_id, param_idx), value) in fragment.parameters {
+                let changed = match context
+                    .propagated_parameters
+                    .entry((target_id.clone(), param_idx))
+                {
+                    Entry::Occupied(mut entry) => entry.get_mut().merge(&value),
+                    Entry::Vacant(entry) => {
+                        entry.insert(value);
+                        true
+                    }
+                };
+                if changed && let Some(&index) = id_to_index.get(&target_id) {
+                    next_dirty.insert(index);
+                }
+            }
+            for ((target_id, name), value) in fragment.captures {
+                let changed = match context.propagated_captures.entry((target_id.clone(), name)) {
+                    Entry::Occupied(mut entry) => entry.get_mut().merge(&value),
+                    Entry::Vacant(entry) => {
+                        entry.insert(value);
+                        true
+                    }
+                };
+                if changed && let Some(&index) = id_to_index.get(&target_id) {
+                    next_dirty.insert(index);
+                }
+            }
         }
-        if !changed && returns == context.return_values {
-            break;
+        for id in changed_return_ids {
+            if let Some(callers) = callers_of.get(&id) {
+                next_dirty.extend(callers.iter().copied());
+            }
         }
-        context.return_values = returns;
+        if let Some(iter_started) = iter_started {
+            crate::perf::emit(
+                "rust.semantic_iter",
+                iter_started.elapsed(),
+                &[
+                    ("iter", iterations),
+                    ("dirty", iter_dirty),
+                    ("next_dirty", next_dirty.len() as u64),
+                ],
+            );
+        }
+        dirty = next_dirty.into_iter().collect();
+    }
+    if crate::perf::enabled() {
+        crate::perf::emit(
+            "rust.semantic_fixpoint",
+            std::time::Duration::ZERO,
+            &[
+                ("iterations", iterations),
+                ("evaluated_functions", total_evaluated),
+            ],
+        );
     }
 
-    let fragments = scan_functions(context, |context, functions| {
-        functions
+    let emit_indices: Vec<usize> = match emit_files {
+        Some(allowed) => function_ids
             .iter()
-            .map(|function| {
+            .enumerate()
+            .filter(|(_, id)| {
+                context
+                    .functions
+                    .get(*id)
+                    .is_some_and(|function| allowed.contains(&function.source_path))
+            })
+            .map(|(index, _)| index)
+            .collect(),
+        None => (0..function_ids.len()).collect(),
+    };
+    let fragments = scan_indices(context, &function_ids, &emit_indices, |context, batch| {
+        batch
+            .iter()
+            .map(|&(_, function)| {
                 let events = Analyzer::new(context, function, true).run().calls;
                 (function.id.clone(), events)
             })
@@ -55,21 +158,34 @@ pub(crate) fn analyze(context: &mut Context) {
     }
 }
 
-fn scan_functions<T: Send>(
+fn scan_indices<T: Send>(
     context: &Context,
-    scan: impl Fn(&Context, &[&FunctionInfo]) -> T + Sync,
+    function_ids: &[String],
+    indices: &[usize],
+    scan: impl Fn(&Context, &[(usize, &FunctionInfo)]) -> T + Sync,
 ) -> Vec<T> {
-    let functions = context.functions.values().collect::<Vec<_>>();
-    if functions.is_empty() {
+    if indices.is_empty() {
         return Vec::new();
     }
-    let workers = context.workers.min(functions.len());
+    let items: Vec<(usize, &FunctionInfo)> = indices
+        .iter()
+        .filter_map(|&index| {
+            context
+                .functions
+                .get(&function_ids[index])
+                .map(|function| (index, function))
+        })
+        .collect();
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let workers = context.workers.min(items.len()).max(1);
     if workers <= 1 {
-        return vec![scan(context, &functions)];
+        return vec![scan(context, &items)];
     }
     thread::scope(|scope| {
-        let handles = functions
-            .chunks(functions.len().div_ceil(workers))
+        let handles = items
+            .chunks(items.len().div_ceil(workers))
             .map(|chunk| {
                 let scan = &scan;
                 scope.spawn(move || scan(context, chunk))

@@ -13,6 +13,7 @@ mod owner_ranges;
 mod paths;
 mod process;
 mod process_commands;
+mod proof;
 mod protocol;
 mod resolver;
 mod source;

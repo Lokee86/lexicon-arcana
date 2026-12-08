@@ -220,6 +220,99 @@ fn language(files: Vec<FileEntry>) -> LanguageEntry {
     }
 }
 
+#[test]
+fn find_supports_filters_json_and_live_pre_query_refresh() {
+    let root = TestDir::new();
+    let repo_dir = root.path().join("live-repo");
+    let adapters = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lexicon/adapters");
+    fs::create_dir_all(&repo_dir).unwrap();
+    fs::write(
+        repo_dir.join("app.py"),
+        "def alpha_handler(local_arg):\n    local_var = local_arg\n    return local_var\n",
+    )
+    .unwrap();
+
+    let repo = repo_dir.to_str().unwrap();
+    let adapters_str = adapters.to_str().unwrap();
+    let (code, _, stderr) = invoke([
+        "init",
+        "--repo",
+        repo,
+        "--adapters",
+        adapters_str,
+        "--languages",
+        "python",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+
+    // Default find excludes local variables/parameters unless --all or --kind is specified.
+    let (code, stdout, stderr) = invoke(["find", "local_var", "--repo", repo]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.is_empty(),
+        "expected locals hidden by default: {stdout}"
+    );
+
+    let (code, stdout, stderr) = invoke(["find", "local_var", "--repo", repo, "--all"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("local_var"),
+        "expected local with --all: {stdout}"
+    );
+
+    let (code, stdout, stderr) = invoke([
+        "find",
+        "alpha_handler",
+        "--repo",
+        repo,
+        "--kind",
+        "function",
+        "--lang",
+        "python",
+        "--path",
+        "app.py",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let items = parsed.as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["kind"], "function");
+    assert_eq!(items[0]["language"], "python");
+
+    // Edit source without running `scan`; `find` must auto-refresh and surface the new symbol.
+    fs::write(
+        repo_dir.join("app.py"),
+        "def alpha_handler(local_arg):\n    return local_arg\n\ndef fresh_after_edit():\n    return 7\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = invoke(["find", "fresh_after_edit", "--repo", repo]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("fresh_after_edit"),
+        "expected pre-query auto-refresh to index new function: {stdout}"
+    );
+
+    // --no-refresh skips scanning edits.
+    fs::write(
+        repo_dir.join("app.py"),
+        "def alpha_handler(local_arg):\n    return local_arg\n\ndef fresh_after_edit():\n    return 7\n\ndef skipped_when_no_refresh():\n    return 9\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = invoke([
+        "find",
+        "skipped_when_no_refresh",
+        "--repo",
+        repo,
+        "--no-refresh",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.is_empty(),
+        "expected --no-refresh to read existing snapshot only: {stdout}"
+    );
+}
+
 struct TestDir(PathBuf);
 
 impl TestDir {

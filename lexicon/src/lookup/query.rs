@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use super::{
-    LookupDirection, LookupEdge, LookupError, LookupNode, LookupReference, LookupUnresolved,
-    SnapshotLookup,
+    FindFilter, LookupDirection, LookupEdge, LookupError, LookupNode, LookupReference,
+    LookupUnresolved, SnapshotLookup,
 };
 
 impl SnapshotLookup {
@@ -11,14 +11,60 @@ impl SnapshotLookup {
     }
 
     pub fn find(&self, query: &str, limit: usize) -> Vec<LookupNode> {
+        self.find_filtered(
+            query,
+            &FindFilter {
+                include_locals: true,
+                ..FindFilter::default()
+            },
+            limit,
+        )
+    }
+
+    pub fn find_filtered(&self, query: &str, filter: &FindFilter, limit: usize) -> Vec<LookupNode> {
         let query = query.trim();
         if query.is_empty() || limit == 0 {
             return Vec::new();
         }
         let lower = query.to_lowercase();
+        let lang_filter = filter.language.as_deref().map(str::to_lowercase);
+        let kind_filter = filter.kind.as_deref().map(str::to_lowercase);
+        let path_filter = filter
+            .path
+            .as_deref()
+            .map(|value| value.replace('\\', "/").to_lowercase());
+        let include_locals = filter.include_locals
+            || matches!(kind_filter.as_deref(), Some("variable" | "parameter"));
+
         let mut matches = self
             .nodes
             .values()
+            .filter(|node| {
+                if !include_locals && is_local_noise_kind(&node.node.kind) {
+                    return false;
+                }
+                if let Some(lang) = lang_filter.as_deref()
+                    && node.language.to_lowercase() != lang
+                {
+                    return false;
+                }
+                if let Some(kind) = kind_filter.as_deref()
+                    && node.node.kind.to_lowercase() != kind
+                {
+                    return false;
+                }
+                if let Some(path) = path_filter.as_deref()
+                    && !node
+                        .node
+                        .path
+                        .replace('\\', "/")
+                        .to_lowercase()
+                        .contains(path)
+                {
+                    return false;
+                }
+                true
+            })
             .filter_map(|node| match_rank(node, query, &lower).map(|rank| (rank, node)))
             .collect::<Vec<_>>();
         matches.sort_by(|(left_rank, left), (right_rank, right)| {
@@ -124,27 +170,123 @@ impl SnapshotLookup {
     }
 }
 
-fn match_rank(node: &LookupNode, query: &str, lower: &str) -> Option<u8> {
-    let fields = [
+fn match_rank(node: &LookupNode, query: &str, lower: &str) -> Option<(u8, u8)> {
+    match_rank_fields(
         node.node.qualified_name.as_str(),
         node.node.name.as_str(),
         node.node.path.as_str(),
         node.node.kind.as_str(),
-    ];
-    if fields.contains(&query) {
-        return Some(0);
+        query,
+        lower,
+    )
+}
+
+pub(super) fn match_rank_fields(
+    qname: &str,
+    name: &str,
+    path: &str,
+    kind: &str,
+    query: &str,
+    lower: &str,
+) -> Option<(u8, u8)> {
+    let kind_tier = kind_priority(kind);
+    if qname == query || name == query {
+        return Some((0, kind_tier));
     }
-    let lowered = fields.map(str::to_lowercase);
-    if lowered.iter().any(|value| value == lower) {
-        return Some(1);
+    if path == query || kind == query {
+        return Some((1, kind_tier));
     }
-    if lowered.iter().any(|value| value.starts_with(lower)) {
-        return Some(2);
+    // Fast ASCII case-insensitive reject before allocating lowercased strings.
+    if lower.is_ascii() && qname.is_ascii() && name.is_ascii() && path.is_ascii() && kind.is_ascii()
+    {
+        if qname.eq_ignore_ascii_case(lower) || name.eq_ignore_ascii_case(lower) {
+            return Some((1, kind_tier));
+        }
+        if path.eq_ignore_ascii_case(lower) || kind.eq_ignore_ascii_case(lower) {
+            return Some((2, kind_tier));
+        }
+        if starts_with_ascii_ci(name, lower) || starts_with_ascii_ci(qname, lower) {
+            return Some((2, kind_tier));
+        }
+        if contains_ascii_ci(name, lower) || contains_ascii_ci(qname, lower) {
+            return Some((3, kind_tier));
+        }
+        if starts_with_ascii_ci(path, lower) || starts_with_ascii_ci(kind, lower) {
+            return Some((4, kind_tier));
+        }
+        if contains_ascii_ci(path, lower) || contains_ascii_ci(kind, lower) {
+            return Some((5, kind_tier));
+        }
+        return None;
     }
-    lowered
-        .iter()
-        .any(|value| value.contains(lower))
-        .then_some(3)
+
+    let qname_low = qname.to_lowercase();
+    let name_low = name.to_lowercase();
+    if qname_low == lower || name_low == lower {
+        return Some((1, kind_tier));
+    }
+    let path_low = path.to_lowercase();
+    let kind_low = kind.to_lowercase();
+    if path_low == lower || kind_low == lower {
+        return Some((2, kind_tier));
+    }
+    if name_low.starts_with(lower) || qname_low.starts_with(lower) {
+        return Some((2, kind_tier));
+    }
+    if name_low.contains(lower) || qname_low.contains(lower) {
+        return Some((3, kind_tier));
+    }
+    if path_low.starts_with(lower) || kind_low.starts_with(lower) {
+        return Some((4, kind_tier));
+    }
+    if path_low.contains(lower) || kind_low.contains(lower) {
+        return Some((5, kind_tier));
+    }
+    None
+}
+
+fn starts_with_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    haystack
+        .get(..needle_lower.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(needle_lower))
+}
+
+fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    let hay = haystack.as_bytes();
+    let needle = needle_lower.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.len() > hay.len() {
+        return false;
+    }
+    let first = needle[0];
+    let last_start = hay.len() - needle.len();
+    for i in 0..=last_start {
+        if hay[i].to_ascii_lowercase() == first
+            && hay[i..i + needle.len()]
+                .iter()
+                .zip(needle)
+                .all(|(&h, &n)| h.to_ascii_lowercase() == n)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) fn is_local_noise_kind(kind: &str) -> bool {
+    matches!(kind, "variable" | "parameter")
+}
+
+fn kind_priority(kind: &str) -> u8 {
+    match kind {
+        "type" | "struct" | "enum" | "trait" | "interface" | "class" | "function" | "method"
+        | "constructor" | "module" | "constant" | "protocol" | "endpoint" => 0,
+        "file" | "field" | "property" | "macro" | "test" => 1,
+        "import" | "directory" | "repository" | "package" | "dependency" => 2,
+        _ => 3,
+    }
 }
 
 fn is_call_relation(relation: &str) -> bool {
