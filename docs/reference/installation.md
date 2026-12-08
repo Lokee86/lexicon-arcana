@@ -10,7 +10,7 @@ Define installation and source-build behavior for the active Lexicon + Arcana pr
 
 Both **Lexicon** (`lexicon-cli` + `lexicon`) and **Arcana** (`arcana`) build and run as native Rust binaries from a single Cargo toolchain. Grimoire itself is retired and is not required at runtime.
 
-For legacy C# or Java repositories not yet registered in the Rust adapter host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`.
+For legacy C# repositories not yet registered in the Rust adapter host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`.
 
 ## Prerequisites
 

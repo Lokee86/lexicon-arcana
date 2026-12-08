@@ -7,6 +7,7 @@ pub mod gdscript;
 pub mod generic;
 pub mod go;
 mod host;
+pub mod java;
 pub mod kotlin;
 pub mod lotusscript;
 mod model;

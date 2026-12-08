@@ -7,8 +7,8 @@ use crate::Analysis;
 use super::{
     ADAPTER_CONTRACT_VERSION, AdapterError, AdapterRequest, LanguageAdapter,
     c_family::CFamilyAdapter, fingerprint, gdscript::GdscriptAdapter, generic::GenericAdapter,
-    go::GoAdapter, kotlin::KotlinAdapter, lotusscript::LotusScriptAdapter, python::PythonAdapter,
-    ruby::RubyAdapter, rust::RustAdapter, typescript::TypeScriptAdapter,
+    go::GoAdapter, java::JavaAdapter, kotlin::KotlinAdapter, lotusscript::LotusScriptAdapter,
+    python::PythonAdapter, ruby::RubyAdapter, rust::RustAdapter, typescript::TypeScriptAdapter,
 };
 
 pub struct AdapterHost {
@@ -29,6 +29,7 @@ impl AdapterHost {
         host.register("python", Arc::new(PythonAdapter));
         host.register("gdscript", Arc::new(GdscriptAdapter));
         host.register("go", Arc::new(GoAdapter::new(&root)));
+        host.register("java", Arc::new(JavaAdapter));
         host.register("lotusscript", Arc::new(LotusScriptAdapter));
         host.register("kotlin", Arc::new(KotlinAdapter));
         host.register("rust", Arc::new(RustAdapter));

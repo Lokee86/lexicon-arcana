@@ -75,7 +75,7 @@ Explicit manual scans remain available when desired:
 lexicon scan --repo /path/to/repository
 ```
 
-For legacy C# or Java repositories not yet registered in the Rust host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. See the [installation guide](docs/reference/installation.md) for full build and install details.
+For legacy C# repositories not yet registered in the Rust host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. See the [installation guide](docs/reference/installation.md) for full build and install details.
 
 For the day-to-day operator workflow, generated-state guidance, and troubleshooting, see the [Lexicon how-to](lexicon/docs/HOWTO.md) and [Arcana how-to](arcana/docs/HOWTO.md).
 
