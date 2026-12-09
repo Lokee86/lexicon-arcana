@@ -16,7 +16,7 @@ Lexicon keeps the most recently observed relevant repository state. It does not 
 
 ## Runtime model
 
-Lexicon is primarily a one-shot Rust CLI (`lexicon-cli`) backed by the `lexicon` Rust library. It provides `init`, `scan`, `demon`, `rebuild`, `languages`, `export`, `gc`, `consumer`, `status`, `doctor`, `find`, `show`, `refs`, `calls`, and `version` as bounded operations. The historical Go reference at `758af9d` remains available for C# and Java repositories not yet registered in the Rust host.
+Lexicon is primarily a one-shot Rust CLI (`lexicon-cli`) backed by the `lexicon` Rust library. It provides `init`, `scan`, `demon`, `rebuild`, `languages`, `export`, `gc`, `consumer`, `status`, `doctor`, `find`, `show`, `refs`, `calls`, and `version` as bounded operations. For legacy C# repositories not yet registered in the Rust host, the historical Go reference remains pinned at `758af9d`.
 
 `lexicon demon` is an optional watch mode. It remains active only to translate filesystem events and periodic reconciliation into the same locked scan transaction used by `lexicon scan`. Snapshot consumers do not depend on the watch process and can read any published snapshot after Lexicon exits.
 

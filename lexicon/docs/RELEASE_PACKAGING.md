@@ -70,25 +70,21 @@ The installer does not modify `PATH`. See the shared [installation guide](../../
 
 ## Build requirements
 
-A complete release currently requires the toolchains used by both the Rust replacement and remaining packaged/oracle runtimes:
+A complete release requires the toolchains for the Rust crates and remaining external adapter runtimes:
 
 - Python 3.12 or newer;
 - Rust 1.90 or newer;
-- Go 1.26.5;
-- Node.js 22;
-- JDK 21 or newer;
-- a compatible .NET SDK;
-- other language runtimes required by supported transitional adapter paths.
+- Go 1.26 or newer (for Pitlord and `adapters/go-semantic/`);
+- Node.js 22 (for `adapters/typescript/`);
+- .NET 8 SDK (for `adapters/csharp/`).
 
-These requirements will shrink as remaining language adapters complete migration into the Rust library.
+Java analysis runs natively in Rust and does not require a JDK.
 
-## Runtime recommendation during migration
+## Runtime packaging
 
-The optimized Go Lexicon at `758af9daf6e71fc0a7ebb837875efe366f6403fd` is the current operator recommendation.
+The root release workflow produces `lexicon` from `lexicon-cli/Cargo.toml` backed by the Rust `lexicon` library (`0.2.0`).
 
-The root release workflow's `lexicon` executable is produced by `lexicon-cli/Cargo.toml` and delegates to the Rust `lexicon` library. Treat that binary as a migration/development artifact until the outstanding optimization work is complete.
-
-Some packaged adapter assets remain external during migration. The retired `lexicon-go` standalone facts adapter is not built, and its oracle source tree is excluded from runtime archives. Native Go analysis belongs to the Rust `GoAdapter`, and its private `lexicon-go-semantic[.exe]` helper plus `VERSION` are packaged under `adapters/go-semantic/`, version-verified, archived, and installed with Lexicon. There is no legacy facts-v1 runtime fallback. The helper itself is prebuilt, but typed Go semantics use `go/packages`, so an installed `go` executable remains a runtime prerequisite. Exact migration status is maintained in [Rust migration](RUST_MIGRATION.md).
+Packaged external adapter assets remain only for `adapters/go-semantic/`, `adapters/typescript/`, and `adapters/csharp/`. Native Go analysis belongs to the Rust `GoAdapter`, and its private `lexicon-go-semantic[.exe]` helper plus `VERSION` are packaged under `adapters/go-semantic/`, version-verified, archived, and installed with Lexicon. There is no legacy facts-v1 runtime fallback. The helper itself is prebuilt, but typed Go semantics use `go/packages`, so an installed `go` executable remains a runtime prerequisite. Exact status is maintained in [Rust migration](RUST_MIGRATION.md).
 
 ## Verification
 

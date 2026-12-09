@@ -88,10 +88,10 @@ cargo test --all-targets --locked --manifest-path arcana/Cargo.toml
 Or via the combined workflow:
 
 ```bash
-python scripts/workflow.py build --version 0.1.0-dev
+python scripts/workflow.py build --version 0.2.0-dev
 ```
 
-For historical Go-runtime C#/Java parity only, check out `758af9daf6e71fc0a7ebb837875efe366f6403fd` and build `./cmd/lexicon` with Go.
+For historical Go-runtime C# parity only (before C# is migrated to Rust), check out `758af9daf6e71fc0a7ebb837875efe366f6403fd` and build `./cmd/lexicon` with Go.
 
 ## Agent integration
 

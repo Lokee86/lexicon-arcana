@@ -91,7 +91,7 @@ For the practical day-to-day workflow, generated-state guidance, Arcana registra
 | `consumer` | List, register, remove, or invoke deterministic post-publication consumers |
 | `version` | Print the application version |
 
-The Rust migration CLI additionally exposes `find`, `show`, `refs`, and `calls`. Those commands are not present in the recommended Go runtime at `758af9d`; normal users should use Arcana for graph/query work.
+Lexicon also exposes `find`, `show`, `refs`, and `calls` for direct bounded semantic lookup against published snapshots (with automatic pre-query freshness refresh). Use Arcana for multi-hop graph traversal, reachability, impact, and architecture-community queries.
 
 The complete flag reference and state layout are in [docs/APPLICATION.md](docs/APPLICATION.md).
 

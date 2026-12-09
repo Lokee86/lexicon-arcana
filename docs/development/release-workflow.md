@@ -8,23 +8,22 @@ Define the build, test, packaging, installation, verification, and GitHub releas
 
 ## Overview
 
-The root workflow currently composes the Rust Lexicon migration target and Arcana for integration/release testing:
+The root workflow composes Lexicon (`0.2.0`) and Arcana (`0.2.0`):
 
-- Lexicon migration target: Rust library and CLI plus runtime language adapters;
+- Lexicon: native Rust library and CLI (`lexicon-cli`) plus external adapter runtimes (`go-semantic`, `csharp`, `typescript`);
 - Arcana: Rust application and `arcana.query.v1` protocol.
 
-For normal Lexicon operator use, the recommended runtime remains the last optimized Go implementation pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. The Rust Lexicon binary produced here is not yet the operator default because optimization work remains incomplete.
-
-Grimoire, its MCP/discovery runtime, its skill, and Lodestone are not active release inputs.
+Grimoire, its MCP/discovery runtime, its skill, Lodestone, and the retired legacy Go Lexicon engine/adapters are not active release inputs.
 
 ## Requirements
 
 A complete source build expects:
 
 - Python 3.12 or newer;
-- Go 1.26.5;
+- Go 1.26 or newer (for Pitlord and `lexicon/adapters/go-semantic/`);
 - Rust 1.90 or newer;
-- Node.js 22 for the TypeScript adapter.
+- .NET 8 SDK (for `lexicon/adapters/csharp/`);
+- Node.js 22 (for `lexicon/adapters/typescript/`).
 
 Use `py -3` instead of `python` when that is the configured Windows launcher.
 
@@ -34,8 +33,8 @@ The root workflow defaults to one worker across Go and Cargo:
 
 ```bash
 python scripts/workflow.py test
-python scripts/workflow.py build --version 0.1.0-dev
-python scripts/workflow.py release --version 1.2.3 --output dist
+python scripts/workflow.py build --version 0.2.0-dev
+python scripts/workflow.py release --version 0.2.0 --output dist
 ```
 
 Increase concurrency only deliberately:
@@ -61,9 +60,9 @@ Only `lexicon` and `arcana` are valid active components.
 
 1. the repository Pitlord policy;
 2. documentation validation;
-3. Lexicon Go parity-oracle tests;
-4. Java and Kotlin adapter Go tests;
-5. the C# adapter Python test;
+3. `go-semantic` helper Go tests (`lexicon/adapters/go-semantic/`);
+4. the C# adapter Python test;
+5. the TypeScript adapter tests;
 6. Lexicon Rust library tests;
 7. Lexicon Rust CLI tests;
 8. Arcana Rust tests.
@@ -95,15 +94,13 @@ build/
       SKILL.md
 ```
 
-Lexicon CLI receives the requested release version through `LEXICON_VERSION`. Arcana receives it through `ARCANA_RELEASE_VERSION`; standalone CLI builds report `dev` when no Lexicon release version is injected.
+Lexicon CLI receives the requested release version through `LEXICON_VERSION` (defaulting to `CARGO_PKG_VERSION`). Arcana receives it through `ARCANA_RELEASE_VERSION` (defaulting to `CARGO_PKG_VERSION`).
 
 After Arcana is built, the workflow creates a minimal temporary snapshot and requires compatible `arcana.query.v1` capability negotiation. Combined builds also run the built Lexicon on a temporary Rust repository, require a snapshot with a dependency index, and require the built Arcana to sync that snapshot and publish the same snapshot ID.
 
-## Local migration installation
+## Local installation
 
-The following installs the Rust migration build, not the recommended Go Lexicon runtime.
-
-Install both migration products:
+Install both products:
 
 ```bash
 python scripts/workflow.py install --source build --bin-dir /path/on/your/PATH

@@ -78,7 +78,7 @@ Other adapters may add safe process or project partitioning later, but partition
 
 Start with the dedicated [adapter authoring guide](../docs/ADAPTER_AUTHORING.md).
 
-New first-party adapters target the native Rust `LanguageAdapter` contract under `../src/adapters/<language>/`. If the adapter must also run in the currently recommended optimized Go Lexicon, add the separate executable compatibility boundary described in [Go adapter compatibility](../docs/ADAPTER_GO_COMPATIBILITY.md).
+New first-party adapters target the native Rust `LanguageAdapter` contract under `../src/adapters/<language>/`. Historical Go-runtime adapter compatibility notes remain archived in [Go adapter compatibility](../docs/ADAPTER_GO_COMPATIBILITY.md).
 
 Every new adapter still requires explicit identities, exclusions, semantic fixtures, unresolved-evidence behavior, deterministic output, full-analysis support before incremental narrowing, an adapter README, acceptance evidence, and status/index updates.
 

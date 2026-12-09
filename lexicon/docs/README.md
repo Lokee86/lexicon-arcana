@@ -10,7 +10,7 @@ Lexicon documentation follows these rules:
 - label dated measurements and validation records with their execution date;
 - separate current guarantees from limitations and future possibilities;
 - keep command and flag references synchronized with the Rust `lexicon-cli/src/` host;
-- keep storage and exchange-format claims synchronized with `spec/` and `internal/objectstore`;
+- keep storage and exchange-format claims synchronized with `spec/` and `src/storage/`;
 - state ownership boundaries explicitly instead of using broad subsystem descriptions;
 - link to the owning document rather than duplicating detailed rules across files;
 - treat generated evaluation artifacts as evidence, not hand-maintained documentation;
@@ -22,7 +22,7 @@ Lexicon documentation follows these rules:
 | --- | --- |
 | [HOWTO.md](HOWTO.md) | Practical installation, repository setup, semantic querying, refresh, Arcana registration, generated-state guidance, and troubleshooting |
 | [ADAPTER_AUTHORING.md](ADAPTER_AUTHORING.md) | Main contributor guide for designing, implementing, registering, testing, and validating native language adapters |
-| [ADAPTER_GO_COMPATIBILITY.md](ADAPTER_GO_COMPATIBILITY.md) | Temporary compatibility guide for adapters that must also run in the currently recommended optimized Go Lexicon |
+| [ADAPTER_GO_COMPATIBILITY.md](ADAPTER_GO_COMPATIBILITY.md) | Historical reference for the retired Go Lexicon adapter compatibility boundary |
 | [GO_ADAPTER.md](GO_ADAPTER.md) | Completed native Go-language adapter ownership, private helper runtime, frozen oracle, and verification boundary |
 | [APPLICATION.md](APPLICATION.md) | CLI flags, repository discovery, state layout, scan behavior, watch mode, consumers, export, garbage collection, and recovery |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System ownership, components, analysis lifecycle, incremental boundaries, concurrency, storage, and consumer integration |

@@ -6,7 +6,7 @@ Parent index: [Lexicon Documentation](README.md)
 
 Use this guide to add a new language adapter or substantially expand an existing one.
 
-It explains the native Rust adapter boundary, semantic expectations, registration, testing, and acceptance. For compatibility with the currently recommended Go runtime, see [Go adapter compatibility](ADAPTER_GO_COMPATIBILITY.md).
+It explains the native Rust adapter boundary, semantic expectations, registration, testing, and acceptance. Historical reference for the retired Go Lexicon adapter boundary lives in [Go adapter compatibility](ADAPTER_GO_COMPATIBILITY.md).
 
 ## Overview
 
@@ -56,7 +56,7 @@ The Rust language adapter owns final relationship certainty, unresolved reasons,
 
 The Go protocol v2 + `FrontendRunner` integration is the current reference implementation of this boundary.
 
-The optimized Go Lexicon at `758af9daf6e71fc0a7ebb837875efe366f6403fd` remains the recommended operator runtime until Rust optimization catches up. If a new adapter must work there immediately, implement the additional compatibility boundary in [ADAPTER_GO_COMPATIBILITY.md](ADAPTER_GO_COMPATIBILITY.md).
+As of `0.2.0`, the Rust `lexicon` library and `lexicon-cli` host are the sole Lexicon runtime; new adapters only target the native Rust `LanguageAdapter` contract. Historical Go-runtime compatibility notes remain archived in [ADAPTER_GO_COMPATIBILITY.md](ADAPTER_GO_COMPATIBILITY.md).
 
 There is currently no drop-in third-party adapter directory. Adding a supported language requires registering it in Lexicon source.
 

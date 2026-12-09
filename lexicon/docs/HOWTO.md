@@ -26,7 +26,7 @@ Then verify:
 lexicon-cli/target/release/lexicon version
 ```
 
-For legacy C# or Java repositories not yet registered in the Rust host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. See the shared [installation guide](../../docs/reference/installation.md) for combined bundle installation.
+For legacy C# repositories not yet registered in the Rust host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. See the shared [installation guide](../../docs/reference/installation.md) for combined bundle installation.
 
 ## 2. Initialize a repository
 

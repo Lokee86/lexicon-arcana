@@ -58,7 +58,7 @@ After source changes:
 lexicon scan --repo /path/to/repository
 ```
 
-For semantic inspection, synchronize Arcana from the published Lexicon snapshot and use Arcana's validated query protocol. The recommended Go Lexicon runtime does not expose direct snapshot lookup commands.
+For bounded semantic lookups directly against the published snapshot, use `lexicon find`, `lexicon show`, `lexicon refs`, and `lexicon calls`. For deeper graph traversal, impact analysis, and paths, synchronize Arcana from the published Lexicon snapshot and use Arcana's validated query protocol.
 
 ## State layout
 
@@ -89,7 +89,7 @@ A normal scan:
 2. mirrors relevant source into Lexicon-owned private state;
 3. calculates source/configuration changes;
 4. selects complete or safely scoped analysis;
-5. executes the Go runtime's registered language adapters;
+5. executes the registered native Rust and external language adapters;
 6. validates and materializes immutable fact objects;
 7. publishes or confirms the immutable snapshot;
 8. advances `CURRENT` atomically when publication changes;
@@ -112,13 +112,11 @@ Later successful Lexicon scans can invoke the registered one-shot Arcana sync. E
 
 `.arcana/` is Arcana-owned generated state and should also normally be ignored.
 
-## Runtime recommendation and Rust migration
+## Runtime ownership
 
-The optimized Go implementation is the recommended operator runtime for now. Its pinned reference revision is `758af9daf6e71fc0a7ebb837875efe366f6403fd`.
+As of `0.2.0`, the Rust `lexicon` crate and separate `lexicon-cli` crate are the sole Lexicon implementation. The legacy Go engine (`cmd/`, `internal/`, `go.mod`) and legacy Go adapters (`c-family`, `gdscript`, `generic`, `java`, `kotlin`, `lotusscript`) are retired; only `lexicon/adapters/go-semantic/` remains in Go to invoke Go's type checker for Go repositories.
 
-The Rust `lexicon` crate and separate `lexicon-cli` crate are the replacement implementation under active migration. Their semantic parity work is substantial, but optimization is not yet complete. Use them for migration development, parity testing, and performance work rather than as the default user-facing runtime.
-
-Exact migration status belongs in [Rust migration](../../lexicon/docs/RUST_MIGRATION.md).
+Migration history and remaining external adapter boundaries are recorded in [Rust migration](../../lexicon/docs/RUST_MIGRATION.md).
 
 ## Code map
 

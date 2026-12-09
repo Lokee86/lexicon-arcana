@@ -6,15 +6,15 @@ Primary guide: [Adapter authoring](ADAPTER_AUTHORING.md)
 
 ## Purpose
 
-Use this page only when a new adapter must run in the optimized Go Lexicon currently recommended to operators.
+**Historical reference (retired in `0.2.0`).** The legacy Go Lexicon engine (`cmd/`, `internal/`, `go.mod`) and standalone Go adapters were retired in `0.2.0`; the Rust `lexicon` library and `lexicon-cli` host are now the sole Lexicon runtime.
 
-The pinned Go reference revision is:
+This page is retained solely to document the historical facts-v1 process compatibility boundary of the pinned pre-retirement Go reference revision:
 
 ```text
 758af9daf6e71fc0a7ebb837875efe366f6403fd
 ```
 
-New long-lived first-party adapter ownership should still target the native Rust contract first.
+All active first-party adapter work targets the native Rust `LanguageAdapter` contract in [Adapter authoring](ADAPTER_AUTHORING.md).
 
 ## Overview
 

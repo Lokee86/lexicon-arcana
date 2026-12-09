@@ -44,12 +44,14 @@ Unsupported forms include dynamic manifest construction, dependency execution, u
 | Language or boundary | Primary implementation | Related tests |
 | --- | --- | --- |
 | Go dependencies | Rust `src/adapters/go/dependencies.rs`; typed package loading in `adapters/go-semantic/` | Native Go adapter dependency/oracle tests |
-| GDScript dependencies | `adapters/gdscript/dependencies.go`, `project_config.go` | GDScript adapter tests |
-| Python dependencies | `adapters/python/lexicon_python/dependencies.py`, import extraction files | `adapters/python/tests/test_adapter.py` |
-| Ruby dependencies | `adapters/ruby/dependencies.rb`, Ripper import/call extraction | `adapters/ruby/test/test_adapter.rb` |
-| Rust dependencies | `adapters/rust/src/dependencies.rs`, `imports.rs`, `paths.rs` | Rust adapter tests and fixtures |
+| GDScript dependencies | `src/adapters/gdscript/dependencies.rs`, `project_config.rs` | `tests/gdscript_adapter.rs` |
+| Java dependencies | `src/adapters/java/dependencies.rs` | `tests/java_adapter.rs` |
+| Kotlin dependencies | `src/adapters/kotlin/dependencies.rs` | `tests/kotlin_adapter.rs` |
+| Python dependencies | `src/adapters/python/` (oracle: `adapters/python/lexicon_python/dependencies.py`) | `tests/python_adapter.rs` |
+| Ruby dependencies | `src/adapters/ruby/` (oracle: `adapters/ruby/dependencies.rb`) | `tests/ruby_adapter.rs` |
+| Rust dependencies | `src/adapters/rust/discovery.rs`, `imports.rs`, `paths.rs` | `tests/rust_adapter.rs` |
 | JavaScript/TypeScript/Svelte dependencies | `adapters/typescript/src/dependencies.ts`, `ast-imports.ts`, `svelte.ts` | TypeScript adapter tests |
-| Incremental dependency use | `internal/objectstore/dependencies.go`, `internal/scan/plan.go`, `internal/scope/repository.go` | object-store, scan-plan, and scope tests |
+| Incremental dependency use | `src/storage/dependency*.rs`, `src/scan/planner*.rs`, `src/scope.rs` | `tests/dependency_*.rs`, `tests/scan_planning.rs`, `tests/scope_execution.rs` |
 
 Dependency emitters describe evidence available to Lexicon's incremental planner. They do not claim runtime-complete dynamic dependency recovery.
 

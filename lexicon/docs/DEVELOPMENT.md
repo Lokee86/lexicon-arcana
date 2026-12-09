@@ -72,7 +72,7 @@ The canonical bounded root suite is:
 python scripts/workflow.py test
 ```
 
-It validates Pitlord policy, documentation governance, the remaining Go/oracle suites, C#/Java/Kotlin integration paths, and the Rust Lexicon, Lexicon CLI, and Arcana crates.
+It validates Pitlord policy, documentation governance, `adapters/go-semantic/`, C# and TypeScript adapter tests, and the Rust Lexicon, Lexicon CLI, and Arcana crates.
 
 Use `--jobs N` only when additional concurrency is intentional:
 
@@ -82,7 +82,7 @@ python scripts/workflow.py test --jobs 2
 
 ## Adapter development
 
-For a new language adapter or a substantial semantic expansion, start with [Adapter authoring](ADAPTER_AUTHORING.md). New long-lived first-party adapter work targets the native Rust `LanguageAdapter` contract. If the adapter must also work in the currently recommended Go runtime, implement the legacy executable/facts-v1 compatibility boundary described there.
+For a new language adapter or a substantial semantic expansion, start with [Adapter authoring](ADAPTER_AUTHORING.md). All first-party adapter work targets the native Rust `LanguageAdapter` contract.
 
 ## Semantic acceptance
 

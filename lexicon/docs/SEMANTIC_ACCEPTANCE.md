@@ -60,11 +60,11 @@ The repeatable real-repository implementation of these gates lives under `evalua
 
 | Acceptance area | Primary implementation or artifact | Verification |
 | --- | --- | --- |
-| Dataflow and relationships | owning `adapters/<language>/` implementation | adapter-focused tests and fixtures |
+| Dataflow and relationships | owning `src/adapters/<language>/` (or external `adapters/<language>/`) implementation | adapter-focused tests and fixtures |
 | Dispatch and call resolution | owning adapter resolver/call modules | semantic and calibration tests |
 | Dependency evidence | adapter dependency modules and `DEPENDENCY_SEMANTICS.md` | adapter and incremental-planning tests |
 | Runtime evidence contract | `spec/` and adapter emitters | contract validators and fixtures |
-| Cross-language integration | `internal/interstack/`, Arcana ingestion | interstack tests, Arcana sync/protocol tests |
+| Cross-language integration | `src/interstack/`, Arcana ingestion | interstack tests, Arcana sync/protocol tests |
 
 The acceptance document does not own language parsers or downstream graph semantics.
 
