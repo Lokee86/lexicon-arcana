@@ -1,0 +1,25 @@
+[package]
+name = "pitlord-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command-line host for the Pitlord architecture policy and diagnosis engine"
+publish = false
+
+[[bin]]
+name = "pitlord"
+path = "src/main.rs"
+
+[dependencies]
+pitlord-arcana = { path = "../pitlord-arcana" }
+pitlord-calibrate = { path = "../pitlord-calibrate" }
+pitlord-core = { path = "../pitlord-core" }
+pitlord-docguard = { path = "../pitlord-docguard" }
+pitlord-policy = { path = "../pitlord-policy" }
+pitlord-report = { path = "../pitlord-report" }
+pitlord-scan = { path = "../pitlord-scan" }
+serde_json = "1"
+
+[lints]
+workspace = true

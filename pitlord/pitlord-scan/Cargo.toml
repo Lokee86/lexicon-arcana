@@ -1,0 +1,17 @@
+[package]
+name = "pitlord-scan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Architecture scan engine, prepared graph index, and dependency detectors for Pitlord"
+publish = false
+
+[dependencies]
+pitlord-core = { path = "../pitlord-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true

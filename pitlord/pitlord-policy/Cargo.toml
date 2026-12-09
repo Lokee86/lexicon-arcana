@@ -1,0 +1,19 @@
+[package]
+name = "pitlord-policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Policy model, validation, evaluation, area analysis, baselines, and snapshot diffs for Pitlord"
+publish = false
+
+[dependencies]
+pitlord-arcana = { path = "../pitlord-arcana" }
+pitlord-core = { path = "../pitlord-core" }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true

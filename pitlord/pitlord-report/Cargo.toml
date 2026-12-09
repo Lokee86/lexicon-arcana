@@ -1,0 +1,18 @@
+[package]
+name = "pitlord-report"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Text, JSON, SARIF 2.1.0, and Graphviz DOT report renderers for Pitlord"
+publish = false
+
+[dependencies]
+pitlord-core = { path = "../pitlord-core" }
+pitlord-docguard = { path = "../pitlord-docguard" }
+pitlord-policy = { path = "../pitlord-policy" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

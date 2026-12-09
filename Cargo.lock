@@ -782,6 +782,92 @@ dependencies = [
 ]
 
 [[package]]
+name = "pitlord-arcana"
+version = "0.2.0"
+dependencies = [
+ "arcana",
+ "pitlord-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pitlord-calibrate"
+version = "0.2.0"
+dependencies = [
+ "pitlord-core",
+ "pitlord-scan",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pitlord-cli"
+version = "0.2.0"
+dependencies = [
+ "pitlord-arcana",
+ "pitlord-calibrate",
+ "pitlord-core",
+ "pitlord-docguard",
+ "pitlord-policy",
+ "pitlord-report",
+ "pitlord-scan",
+ "serde_json",
+]
+
+[[package]]
+name = "pitlord-core"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pitlord-docguard"
+version = "0.2.0"
+dependencies = [
+ "pitlord-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pitlord-policy"
+version = "0.2.0"
+dependencies = [
+ "pitlord-arcana",
+ "pitlord-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pitlord-report"
+version = "0.2.0"
+dependencies = [
+ "pitlord-core",
+ "pitlord-docguard",
+ "pitlord-policy",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pitlord-scan"
+version = "0.2.0"
+dependencies = [
+ "pitlord-core",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ppv-lite86"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"

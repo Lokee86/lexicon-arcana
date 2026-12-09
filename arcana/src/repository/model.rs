@@ -85,7 +85,7 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
-    pub(crate) fn as_str(&self) -> &'static str {
+    pub fn as_str(&self) -> &'static str {
         match self {
             Self::Repository => "repository",
             Self::Directory => "directory",
@@ -117,7 +117,7 @@ impl NodeKind {
         }
     }
 
-    pub(crate) fn parse(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         Some(match value {
             "repository" => Self::Repository,
             "directory" => Self::Directory,
@@ -189,7 +189,7 @@ pub enum RelationKind {
 }
 
 impl RelationKind {
-    pub(crate) fn as_str(&self) -> &'static str {
+    pub fn as_str(&self) -> &'static str {
         match self {
             Self::Contains => "contains",
             Self::Defines => "defines",
@@ -226,7 +226,7 @@ impl RelationKind {
         }
     }
 
-    pub(crate) fn parse(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         Some(match value {
             "contains" => Self::Contains,
             "defines" => Self::Defines,
