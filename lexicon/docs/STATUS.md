@@ -16,7 +16,7 @@ This document describes the implementation in the current source tree. Dated val
 
 ## Runtime recommendation
 
-For normal operator use, the recommended Lexicon runtime is the last optimized Go implementation pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. The Rust port is the active replacement implementation, but its optimization work is not yet complete, so it should currently be treated as a migration/development target rather than the default runtime.
+As of `0.2.0`, the native Rust `lexicon` library and `lexicon-cli` host are the sole Lexicon runtime. The legacy Go engine (`cmd/`, `internal/`, `go.mod`) and legacy Go adapters (`c-family`, `gdscript`, `generic`, `java`, `kotlin`, `lotusscript`) are retired; only the private Go semantic helper (`adapters/go-semantic/`) remains in Go for Go-language analysis. All other core languages—including C/C++, GDScript, Generic, Java (pure Rust, zero JDK), Kotlin, LotusScript, Python, Ruby, and Rust—run natively in Rust.
 
 ## Rust migration foundation
 

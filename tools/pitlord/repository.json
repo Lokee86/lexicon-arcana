@@ -14,10 +14,16 @@
       "message": "architecture decisions must remain indexed"
     },
     {
-      "id": "lexicon-module-required",
+      "id": "lexicon-crate-required",
       "type": "require_path",
-      "path": "lexicon/go.mod",
-      "message": "Lexicon must remain an independently buildable Go module"
+      "path": "lexicon/Cargo.toml",
+      "message": "Lexicon must remain an independently buildable Rust crate"
+    },
+    {
+      "id": "lexicon-cli-crate-required",
+      "type": "require_path",
+      "path": "lexicon-cli/Cargo.toml",
+      "message": "Lexicon CLI must remain an independently buildable Rust crate"
     },
     {
       "id": "arcana-crate-required",
@@ -91,26 +97,23 @@
     {
       "id": "lexicon-consumer-runner-required",
       "type": "require_path",
-      "path": "lexicon/internal/consumer/runner.go",
+      "path": "lexicon/src/consumer/runner.rs",
       "message": "Lexicon external consumer lifecycle requires an explicit owner"
     },
     {
       "id": "lexicon-consumer-timeout-tests-required",
       "type": "require_path",
-      "path": "lexicon/internal/consumer/runner_test.go",
+      "path": "lexicon/tests/consumer_execution.rs",
       "message": "Lexicon external consumers require focused timeout tests"
     },
     {
       "id": "lexicon-unbounded-consumer-command-forbidden",
       "type": "forbid_content",
-      "literal": "exec.Command(",
+      "regex": "\\.(?:output|status)\\(\\)",
       "include_paths": [
-        "lexicon/internal/consumer/*.go"
+        "lexicon/src/consumer/*.rs"
       ],
-      "exclude_paths": [
-        "lexicon/internal/consumer/*_test.go"
-      ],
-      "message": "Lexicon external consumers must execute through a context-bounded command"
+      "message": "Lexicon external consumers must execute through a timeout-bounded child process"
     },
     {
       "id": "pitlord-policy-required",

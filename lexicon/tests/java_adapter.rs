@@ -13,9 +13,8 @@ use support::TestDirectory;
 
 fn fixture_dir(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("adapters")
-        .join("java")
         .join("testdata")
+        .join("java")
         .join(name)
 }
 

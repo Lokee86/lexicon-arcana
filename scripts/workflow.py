@@ -31,7 +31,6 @@ ARCANA_REQUIRED_OPERATIONS = {
 LEXICON_TOOLS = ROOT / "lexicon" / "tools"
 if str(LEXICON_TOOLS) not in sys.path:
     sys.path.insert(0, str(LEXICON_TOOLS))
-from java_release import build_java_adapter
 from package_release import build_csharp
 
 
@@ -210,16 +209,6 @@ def package_lexicon_adapters(
     )
     verify_go_semantic_helper(semantic_helper)
 
-    for language in ("c-family", "gdscript", "kotlin", "generic"):
-        run(
-            [
-                "go", "build", "-p", str(jobs), "-trimpath", "-buildvcs=false",
-                "-o", str(destination / language / executable_name(f"lexicon-{language}")), ".",
-            ],
-            source / language,
-            environment,
-        )
-    build_java_adapter(ROOT / "lexicon", destination / "java")
     build_csharp(ROOT / "lexicon", destination / "csharp")
     rust_manifest = source / "rust" / "Cargo.toml"
     if rust_manifest.is_file():
@@ -383,9 +372,7 @@ def test(jobs: int = 1) -> None:
     run([pitlord, "check", "--repo", ".", "--policy", policy, "--timeout", "2m"], ROOT, environment)
     run([sys.executable, "scripts/check_docs.py"], ROOT, environment)
     go_test = ["go", "test", "-p", str(jobs), "-parallel", str(jobs), "./..."]
-    run(go_test, ROOT / "lexicon", environment)
-    for adapter in ("java", "kotlin"):
-        run(go_test, ROOT / "lexicon" / "adapters" / adapter, environment)
+    run(go_test, ROOT / "lexicon" / "adapters" / "go-semantic", environment)
     run(
         [sys.executable, "lexicon/adapters/csharp/tests/test_adapter.py"],
         ROOT,

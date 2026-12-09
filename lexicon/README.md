@@ -29,26 +29,33 @@ The adapters are functional semantic analyzers, not merely syntax inventories. P
 
 | Language surface | Implementation | Semantic frontend | Scope |
 | --- | --- | --- | --- |
-| C / C++ | Go | Official Tree-sitter C and C++ grammars | Mixed repositories, headers, declarations, includes, inheritance, calls, and conservative dataflow |
-| Go | Go | `go/parser`, `go/types`, packages, SSA, and VTA | Multi-module repositories, typed calls, interfaces, dataflow, dependencies |
-| GDScript | Go | Dedicated parser and bounded type-flow model | Godot projects, inheritance, callbacks, autoloads, local dispatch |
-| LotusScript | Go | Dedicated parser, ODP/DXL extractor, and import-scoped script-library resolver | Classes and `Type` members, visibility, inheritance, typed calls, conservative reads/writes, ODP agents, and unresolved runtime targets |
-| Python | Python | Standard-library `ast` | Imports, inheritance, protocols, higher-order flow, dataflow |
-| Ruby | Ruby | Standard-library `Ripper` | Reopened types, mixins, blocks, Rails-aware bounded flow |
-| Rust | Rust | `syn` and Cargo metadata | Workspaces, traits, implementations, callbacks, dependencies |
-| JavaScript / TypeScript / Svelte | TypeScript | TypeScript compiler API and offset-preserving Svelte frontend | Typed and untyped JS/TS, JSX, CommonJS, Svelte script blocks |
-| Other curated source extensions | Go | Conservative generic fallback | File/module facts, high-confidence declarations, static import evidence |
+| C / C++ | Native Rust | Official Tree-sitter C and C++ grammars | Mixed repositories, headers, declarations, includes, inheritance, calls, and conservative dataflow |
+| Go | Native Rust + Go helper | Rust discovery/policy + `adapters/go-semantic/` (`go/parser`, `go/types`, packages, SSA, VTA) | Multi-module repositories, typed calls, interfaces, dataflow, dependencies |
+| GDScript | Native Rust | Dedicated parser and bounded type-flow model | Godot projects, inheritance, callbacks, autoloads, local dispatch |
+| Java | Native Rust | Dedicated pure-Rust lexer, parser, and semantic resolver | Packages, imports, inheritance/overrides, JLS overload resolution, `var`/field/static-import calls, zero JDK required |
+| Kotlin | Native Rust | Dedicated structural and bounded semantic resolver | Packages, imports, inheritance/extensions, Gradle/Maven dependencies, runtime calls |
+| LotusScript | Native Rust | Dedicated parser, ODP/DXL extractor, and import-scoped script-library resolver | Classes and `Type` members, visibility, inheritance, typed calls, conservative reads/writes, ODP agents, and unresolved runtime targets |
+| Python | Native Rust | RustPython AST parser and semantic resolver | Imports, inheritance, protocols, higher-order flow, dataflow |
+| Ruby | Native Rust | Tree-sitter Ruby parser and semantic resolver | Reopened types, mixins, blocks, Rails-aware bounded flow |
+| Rust | Native Rust | Tree-sitter Rust and Cargo metadata | Workspaces, traits, implementations, callbacks, dependencies |
+| JavaScript / TypeScript / Svelte | External TypeScript | TypeScript compiler API and offset-preserving Svelte frontend | Typed and untyped JS/TS, JSX, CommonJS, Svelte script blocks |
+| C# | External C# | Roslyn compiler APIs with optional MSBuild project loading | Solutions, projects, types, overrides, calls, dataflow |
+| Other curated source extensions | Native Rust | Conservative generic fallback | File/module facts, high-confidence declarations, static import evidence |
 
 Adapter-specific behavior and limits are indexed in [adapters/README.md](adapters/README.md).
 
 ## Quick start
 
-For normal operator use, build the last optimized Go Lexicon implementation. The Rust port is still under active migration and is not yet the recommended runtime because its optimization work is incomplete.
-
-The pinned Go reference revision is `758af9daf6e71fc0a7ebb837875efe366f6403fd`. From its `lexicon/` directory:
+As of `0.2.0`, the native Rust `lexicon` library and `lexicon-cli` host are the sole Lexicon implementation (the legacy Go engine and Go language adapters were retired). Build from the repository root:
 
 ```text
-go build -o ../bin/lexicon ./cmd/lexicon
+cargo build --release --locked --manifest-path lexicon-cli/Cargo.toml
+```
+
+Or build the full Lexicon + Arcana layout:
+
+```text
+python scripts/workflow.py build --version 0.2.0 --component lexicon
 ```
 
 Initialize and verify a source repository:

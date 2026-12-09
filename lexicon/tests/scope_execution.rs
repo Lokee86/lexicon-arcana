@@ -56,15 +56,24 @@ fn scope_expands_go_packages_and_rust_crates() {
 
     let rust = TestDirectory::new("scope-rust-source");
     write(&rust.path, "Cargo.toml", "[package]\nname='root'\n");
-    write(&rust.path, "src/lib.rs", "mod child;\n");
-    write(&rust.path, "src/child.rs", "pub fn child() {}\n");
+    write(&rust.path, "src/lib.rs", "mod nested;\nmod sibling;\n");
+    write(&rust.path, "src/nested/mod.rs", "pub mod leaf;\n");
+    write(&rust.path, "src/nested/leaf.rs", "pub fn leaf() {}\n");
+    write(&rust.path, "src/sibling.rs", "pub fn sibling() {}\n");
     write(&rust.path, "other.rs", "pub fn outside() {}\n");
-    let repository =
-        build_analysis_scope(&rust.path, &temporary.path, "rust", &["src/lib.rs".into()]).unwrap();
+    let repository = build_analysis_scope(
+        &rust.path,
+        &temporary.path,
+        "rust",
+        &["src/nested/leaf.rs".into()],
+    )
+    .unwrap();
+    assert!(repository.join("src/nested/leaf.rs").is_file());
+    assert!(repository.join("src/nested/mod.rs").is_file());
     assert!(repository.join("src/lib.rs").is_file());
-    assert!(repository.join("src/child.rs").is_file());
-    assert!(repository.join("other.rs").is_file());
     assert!(repository.join("Cargo.toml").is_file());
+    assert!(!repository.join("src/sibling.rs").exists());
+    assert!(!repository.join("other.rs").exists());
 }
 
 #[test]

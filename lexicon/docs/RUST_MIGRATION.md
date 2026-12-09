@@ -8,13 +8,13 @@ Define the active parity-first migration boundary from the Go Lexicon applicatio
 
 ## Overview
 
-The migration keeps the existing Go implementation as the behavioral reference until each Rust slice reaches its applicable parity gate. Versioned contracts under `spec/` remain authoritative; migration fixtures are verification evidence, not new product contracts.
+The migration from the legacy Go Lexicon application (`cmd/`, `internal/`, `go.mod`) and legacy Go adapters (`c-family`, `gdscript`, `generic`, `java`, `kotlin`, `lotusscript`) to the native Rust `lexicon` library and `lexicon-cli` host is complete as of `0.2.0`. Versioned contracts under `spec/` remain authoritative; frozen Go oracle fixtures under `testdata/go_oracle/` and inlined binary v1/v2 goldens in `tests/storage_binary.rs` remain permanent regression proof.
 
-The Rust implementation is not yet the recommended operator runtime because optimization work remains incomplete. Until that performance gap is closed, user-facing documentation should direct normal users to the last optimized Go reference revision, `758af9daf6e71fc0a7ebb837875efe366f6403fd`.
+Only the private Go semantic helper (`adapters/go-semantic/`) remains in Go to invoke Go's `go/parser`, `go/types`, `go/packages`, and SSA/VTA analysis for Go repositories.
 
 ## Current migration boundary
 
-The existing Go implementation remains the behavioral parity oracle during migration. The Rust `lexicon` library and separate `lexicon-cli` crate now own the replacement executable surface.
+The legacy Go engine and Go adapters were retired in `0.2.0`. The Rust `lexicon` library and `lexicon-cli` crate own the production CLI, storage, incremental planning, Interstack, direct lookup, and native adapters (C/C++, Go host, GDScript, Generic, Java, Kotlin, LotusScript, Python, Ruby, Rust). External runtimes remain only for `adapters/go-semantic/`, `adapters/typescript/`, and `adapters/csharp/`.
 
 The reference implementation is pinned at commit
 `758af9daf6e71fc0a7ebb837875efe366f6403fd`. Migration fixtures and the general differential harness live under

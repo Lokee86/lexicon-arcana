@@ -94,7 +94,6 @@ class WorkflowSmokeTests(unittest.TestCase):
                 mock.patch.object(workflow.shutil, "copytree", side_effect=fake_copytree), \
                 mock.patch.object(workflow, "run") as run, \
                 mock.patch.object(workflow, "verify_go_semantic_helper") as verify_helper, \
-                mock.patch.object(workflow, "build_java_adapter"), \
                 mock.patch.object(workflow, "build_csharp"), \
                 mock.patch.object(workflow, "copy_file") as copy_file:
             output = Path(temporary) / "build"
@@ -108,11 +107,8 @@ class WorkflowSmokeTests(unittest.TestCase):
             adapter_root = workflow.ROOT / "lexicon" / "adapters"
             working_directories = [call.args[1] for call in run.call_args_list]
             self.assertIn(adapter_root / "go-semantic", working_directories)
-            self.assertNotIn(adapter_root / "go", working_directories)
-            self.assertIn(adapter_root / "c-family", working_directories)
-            self.assertIn(adapter_root / "gdscript", working_directories)
-            self.assertIn(adapter_root / "kotlin", working_directories)
-            self.assertIn(adapter_root / "generic", working_directories)
+            for retired in ("go", "c-family", "gdscript", "java", "kotlin", "lotusscript", "generic"):
+                self.assertNotIn(adapter_root / retired, working_directories)
             self.assertFalse((output / "adapters" / "go").exists())
             self.assertFalse((output / "adapters" / "go-semantic" / "source.go").exists())
             self.assertTrue((output / "adapters" / "go-semantic").is_dir())
@@ -183,19 +179,17 @@ class WorkflowSmokeTests(unittest.TestCase):
                 mock.patch.object(workflow, "run", side_effect=record):
             workflow.test()
 
-        self.assertEqual(len(calls), 12)
+        self.assertEqual(len(calls), 10)
         self.assertEqual(calls[0][0], ["pitlord", "validate", "--policy", "tools/pitlord/policy.json"])
         self.assertEqual(calls[2][0], [str(workflow.sys.executable), "scripts/check_docs.py"])
-        self.assertEqual(calls[3][1], workflow.ROOT / "lexicon")
-        self.assertEqual(calls[4][1], workflow.ROOT / "lexicon" / "adapters" / "java")
-        self.assertEqual(calls[5][1], workflow.ROOT / "lexicon" / "adapters" / "kotlin")
-        self.assertEqual(calls[6][0], [str(workflow.sys.executable), "lexicon/adapters/csharp/tests/test_adapter.py"])
+        self.assertEqual(calls[3][1], workflow.ROOT / "lexicon" / "adapters" / "go-semantic")
+        self.assertEqual(calls[4][0], [str(workflow.sys.executable), "lexicon/adapters/csharp/tests/test_adapter.py"])
         typescript = workflow.ROOT / "lexicon" / "adapters" / "typescript"
-        self.assertEqual(calls[7][:2], (["npm", "ci", "--silent"], typescript))
-        self.assertEqual(calls[8][:2], (["npm", "test", "--silent"], typescript))
-        self.assertIn("lexicon/Cargo.toml", " ".join(calls[9][0]).replace("\\", "/"))
-        self.assertIn("lexicon-cli/Cargo.toml", " ".join(calls[10][0]).replace("\\", "/"))
-        self.assertIn("arcana/Cargo.toml", " ".join(calls[11][0]).replace("\\", "/"))
+        self.assertEqual(calls[5][:2], (["npm", "ci", "--silent"], typescript))
+        self.assertEqual(calls[6][:2], (["npm", "test", "--silent"], typescript))
+        self.assertIn("lexicon/Cargo.toml", " ".join(calls[7][0]).replace("\\", "/"))
+        self.assertIn("lexicon-cli/Cargo.toml", " ".join(calls[8][0]).replace("\\", "/"))
+        self.assertIn("arcana/Cargo.toml", " ".join(calls[9][0]).replace("\\", "/"))
         for _, _, environment in calls:
             self.assertEqual(environment["GOMAXPROCS"], "1")
             self.assertEqual(environment["CARGO_BUILD_JOBS"], "1")

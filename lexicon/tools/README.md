@@ -69,4 +69,4 @@ The scripts also do not replace adapter fixtures or the real-repository corpus. 
 
 Put bounded developer or release utilities here when they operate across application components or contracts.
 
-Language-specific test helpers belong in the owning adapter. Repeatable corpus orchestration belongs in `evaluation/`. Production application behavior belongs in Go packages under `internal/` or the owning adapter runtime, not in a Python maintenance script.
+Language-specific test helpers belong in the owning adapter. Repeatable corpus orchestration belongs in `evaluation/`. Production application behavior belongs in Rust modules under `src/` (and `lexicon-cli/`) or the owning external adapter runtime, not in a Python maintenance script.

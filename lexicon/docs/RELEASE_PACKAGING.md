@@ -4,13 +4,11 @@ Parent index: [Lexicon Documentation](README.md)
 
 ## Purpose
 
-Define the current Lexicon build, bundle, installation, runtime-asset, and release-verification path while the parity-first Rust migration is in progress.
+Define the Lexicon build, bundle, installation, runtime-asset, and release-verification path for the `0.2.0` Rust release.
 
 ## Overview
 
-The shared root workflow currently builds the Rust `lexicon-cli` migration executable and packages the runtime assets still required by supported language surfaces. That Rust build is not yet the recommended operator runtime because its optimization work is incomplete.
-
-For normal Lexicon use, direct users to the last optimized Go implementation pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. The root Rust release workflow remains useful for migration testing and combined Lexicon + Arcana integration work.
+The shared root workflow builds the native Rust `lexicon-cli` executable (`0.2.0`) and packages the remaining external adapter runtime assets (`go-semantic`, `csharp`, and `typescript`). Legacy Go application binaries (`cmd/lexicon`), legacy Go adapters (`c-family`, `gdscript`, `generic`, `java`, `kotlin`, `lotusscript`), and JDK packaging helpers (`java_release.py`, `bootstrap_jdk.py`) were retired in `0.2.0`.
 
 ## Build
 

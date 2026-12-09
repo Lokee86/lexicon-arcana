@@ -51,7 +51,7 @@ pub fn run(arguments: Vec<String>, stdout: &mut dyn Write, stderr: &mut dyn Writ
 }
 
 fn version(output: &mut dyn Write) -> Result<(), String> {
-    let version = option_env!("LEXICON_VERSION").unwrap_or("dev");
+    let version = env!("LEXICON_VERSION");
     writeln!(output, "lexicon version {version}").map_err(|error| error.to_string())
 }
 
@@ -95,10 +95,13 @@ mod tests {
     }
 
     #[test]
-    fn version_defaults_to_go_dev_value() {
+    fn version_uses_package_or_override_value() {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         assert_eq!(run(vec!["version".into()], &mut stdout, &mut stderr), 0);
-        assert_eq!(String::from_utf8(stdout).unwrap(), "lexicon version dev\n");
+        assert_eq!(
+            String::from_utf8(stdout).unwrap(),
+            format!("lexicon version {}\n", env!("LEXICON_VERSION"))
+        );
     }
 }

@@ -5,9 +5,8 @@ use lexicon::{AdapterHost, AdapterRequest, FactRecord, LanguageAdapter};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("adapters")
-        .join("kotlin")
         .join("testdata")
+        .join("kotlin")
         .join(name)
 }
 

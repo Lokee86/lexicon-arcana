@@ -8,47 +8,41 @@ Define the current source-build, focused-test, migration-parity, documentation, 
 
 ## Overview
 
-The Rust `lexicon` library plus the separate Rust `lexicon-cli` host are the active replacement implementation under migration. The recommended operator runtime remains the last optimized Go Lexicon revision, `758af9daf6e71fc0a7ebb837875efe366f6403fd`, because Rust optimization is not yet complete.
+As of `0.2.0`, the Rust `lexicon` library plus the separate Rust `lexicon-cli` host are the production Lexicon implementation. Legacy Go engine code (`cmd/`, `internal/`, `go.mod`) and legacy Go adapters (`c-family`, `gdscript`, `generic`, `java`, `kotlin`, `lotusscript`) have been retired; only the private Go semantic helper (`adapters/go-semantic/`) remains in Go for analyzing Go repositories.
 
-The root `scripts/workflow.py` command remains the canonical composition point for testing migration work and the current Lexicon + Arcana checkout.
+The root `scripts/workflow.py` command remains the canonical composition point for building, testing, and releasing Lexicon + Arcana.
 
 ## Prerequisites
 
-The complete shared build currently requires:
+The complete shared build requires:
 
 - Python 3.12 or newer for the root workflow and validation tooling;
 - Rust 1.90 or newer for the Lexicon library/CLI and Arcana;
-- Go 1.26.5 for remaining parity/runtime adapters and their tests;
+- Go 1.22 or newer for the `adapters/go-semantic/` helper binary and its tests;
 - Node.js 22 for the TypeScript adapter;
-- JDK 21 or newer for Java analysis/release packaging;
-- a compatible .NET SDK for the C# adapter;
-- Ruby when exercising the Ruby oracle/runtime paths.
+- a compatible .NET SDK for the C# adapter.
 
-A focused change only needs the runtimes used by the affected component.
+A focused change only needs the runtimes used by the affected component. Java analysis runs in pure Rust and requires no JDK.
 
-## Build the recommended Go runtime
+## Build Lexicon
 
-For operator/performance validation, use the pinned Go reference revision `758af9daf6e71fc0a7ebb837875efe366f6403fd` and build from its `lexicon/` directory:
+From the shared repository root:
 
 ```text
-go build -o ../bin/lexicon ./cmd/lexicon
+python scripts/workflow.py build --version 0.2.0 --component lexicon
+```
+
+Or build only the Rust CLI directly:
+
+```text
+cargo build --release --locked --manifest-path lexicon-cli/Cargo.toml
 ```
 
 Verify it with:
 
 ```text
-../bin/lexicon version
+build/bin/lexicon version
 ```
-
-## Build the Rust migration target
-
-For migration development from the current shared repository root:
-
-```text
-python scripts/workflow.py build --version 0.1.0-dev --component lexicon
-```
-
-This produces the Rust migration executable under `build/bin/lexicon`. Use it for parity, optimization, and migration verification rather than as the default operator build until the optimization gap is closed.
 
 ## Focused Rust verification
 

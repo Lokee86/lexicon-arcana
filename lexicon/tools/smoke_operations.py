@@ -28,17 +28,17 @@ def run(binary: Path, *arguments: str, cwd: Path | None = None) -> subprocess.Co
 
 
 def build_binary(directory: Path) -> Path:
-    binary = directory / executable_name("lexicon")
+    cli_root = ROOT.parent / "lexicon-cli"
     result = subprocess.run(
-        ["go", "build", "-o", str(binary), "./cmd/lexicon"],
-        cwd=ROOT,
+        ["cargo", "build", "--locked", "--manifest-path", str(cli_root / "Cargo.toml")],
+        cwd=ROOT.parent,
         check=False,
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
         raise RuntimeError(result.stdout + result.stderr)
-    return binary
+    return cli_root / "target" / "debug" / executable_name("lexicon")
 
 
 def executable_name(name: str) -> str:

@@ -89,11 +89,10 @@ python evaluation/bootstrap_corpus.py
 python evaluation/run_validation.py --adapter lotusscript --jobs 3
 ```
 
-Focused adapter verification:
+Focused adapter verification (migrated to native Rust in `0.2.0`):
 
 ```text
-cd adapters/lotusscript
-go test ./...
+cargo test --manifest-path lexicon/Cargo.toml --test lotusscript_adapter
 ```
 
 ## Limitations
@@ -110,7 +109,7 @@ Corpus definitions, semantic gates, repeat-run summaries, unresolved classificat
 
 ## Related docs
 
-- [LotusScript adapter README](../adapters/lotusscript/README.md)
+- [Lexicon adapters overview](../adapters/README.md)
 - [Semantic acceptance gates](SEMANTIC_ACCEPTANCE.md)
 - [Semantic corpus validation](SEMANTIC_CORPUS_VALIDATION.md)
 - [Development and verification](DEVELOPMENT.md)

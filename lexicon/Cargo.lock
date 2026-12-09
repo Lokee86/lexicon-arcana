@@ -435,7 +435,7 @@ checksum = "507460a910eb7b32ee961886ff48539633b788a36b65692b95f225b844c82553"
 
 [[package]]
 name = "lexicon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "atomicwrites",

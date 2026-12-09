@@ -13,8 +13,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from java_release import build_java_adapter
-
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED_SOURCE_PARTS = {
     ".git", ".pytest_cache", "__pycache__", "build", "dist", "node_modules",
@@ -22,17 +20,9 @@ EXCLUDED_SOURCE_PARTS = {
 }
 
 
-def run(command: list[str], cwd: Path) -> None:
+def run(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
     print("+", " ".join(command))
-    subprocess.run(command, cwd=cwd, check=True)
-
-
-def go_build_command(output: Path, package: str, version: str | None = None) -> list[str]:
-    command = ["go", "build", "-trimpath", "-buildvcs=false"]
-    if version:
-        command.extend(["-ldflags", f"-X github.com/Lokee86/lexicon/internal/cli.version={version}"])
-    command.extend(["-o", str(output), package])
-    return command
+    subprocess.run(command, cwd=cwd, env=env, check=True)
 
 
 def npm_executable() -> str:
@@ -119,10 +109,12 @@ def copy_installers(repo: Path, output: Path) -> None:
         destination.chmod(destination.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def build_go_adapter(repo: Path, output: Path, language: str) -> None:
-    adapter = repo / "adapters" / language
-    output.parent.mkdir(parents=True, exist_ok=True)
-    run(["go", "build", "-trimpath", "-buildvcs=false", "-o", str(output), "."], adapter)
+def build_go_semantic_helper(repo: Path, output: Path) -> None:
+    source = repo / "adapters" / "go-semantic"
+    output.mkdir(parents=True, exist_ok=True)
+    copy_file(source / "VERSION", output / "VERSION")
+    helper = output / executable_name("lexicon-go-semantic")
+    run(["go", "build", "-trimpath", "-buildvcs=false", "-o", str(helper), "."], source)
 
 
 def build_typescript(repo: Path, output: Path) -> None:
@@ -191,12 +183,14 @@ def build_distribution(repo: Path, output: Path, version: str | None = None) -> 
     if licensing.is_file():
         copy_file(licensing, output / "LICENSING.md")
 
-    lexicon = output / executable_name("lexicon")
-    run(go_build_command(lexicon, "./cmd/lexicon", version), repo)
+    cli_root = repo.parent / "lexicon-cli"
+    cli_env = os.environ.copy()
+    if version:
+        cli_env["LEXICON_VERSION"] = version
+    run([cargo_executable(), "build", "--release", "--locked", "--manifest-path", str(cli_root / "Cargo.toml")], repo.parent, cli_env)
+    copy_file(cli_root / "target" / "release" / executable_name("lexicon"), output / executable_name("lexicon"))
     copy_installers(repo, output)
-    for language in ("c-family", "go", "gdscript", "kotlin", "lotusscript", "generic"):
-        build_go_adapter(repo, adapters / language / executable_name("lexicon-" + language), language)
-    build_java_adapter(repo, adapters / "java")
+    build_go_semantic_helper(repo, adapters / "go-semantic")
 
     rust_output = adapters / "rust" / executable_name("lexicon-rust")
     rust = repo / "adapters" / "rust"

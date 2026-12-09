@@ -8,7 +8,7 @@ on:
       version:
         description: Release version without the leading v
         required: true
-        default: "0.1.0"
+        default: "0.2.0"
         type: string
 
 permissions:
@@ -33,7 +33,7 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-go@v6
         with:
-          go-version-file: source/lexicon/go.mod
+          go-version-file: source/lexicon/adapters/go-semantic/go.mod
           cache: true
       - uses: actions/setup-node@v6
         with:

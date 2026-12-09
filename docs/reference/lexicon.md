@@ -4,11 +4,11 @@ Parent index: [Reference](INDEX.md)
 
 ## Purpose
 
-Define the current direct Lexicon command surface, generated repository state, scan lifecycle, semantic lookup workflow, Arcana handoff, and implementation ownership during the Rust migration.
+Define the current direct Lexicon command surface, generated repository state, scan lifecycle, semantic lookup workflow, Arcana handoff, and implementation ownership.
 
 ## Overview
 
-Lexicon converts repository source into immutable normalized semantic facts. For normal operator use, the recommended runtime is the last optimized Go implementation, pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`. The Rust `lexicon` + `lexicon-cli` implementation is the active migration target, but its optimization work is incomplete and it is not yet the recommended runtime.
+Lexicon converts repository source into immutable normalized semantic facts. As of `0.2.0`, the native Rust `lexicon` library and `lexicon-cli` executable are the production Lexicon runtime; legacy Go engine code and Go language adapters have been retired (only `adapters/go-semantic/` remains in Go to invoke Go's type checker for Go repositories).
 
 Grimoire is retired. Operators and consumers invoke Lexicon directly, and Arcana consumes published Lexicon snapshots through the explicit snapshot/consumer boundary.
 
@@ -38,9 +38,9 @@ The active command families are:
 | `consumer` | Manage deterministic post-publication consumers such as Arcana. |
 | `version` | Report build identity. |
 
-The Rust migration CLI additionally provides `find`, `show`, `refs`, and `calls`. Those commands are not available in the recommended Go runtime at `758af9d`.
+Lexicon also provides direct bounded semantic lookup commands (`find`, `show`, `refs`, and `calls`) with automatic pre-query freshness refresh and flat snapshot-bound lookup indexes.
 
-For the recommended runtime, use Arcana for symbol resolution, relationships, traversal, reachability, impact, paths, call chains, and architecture-community analysis.
+Use Arcana for deeper graph traversal, reachability, impact, paths, call chains, and architecture-community analysis.
 
 ## Normal operator path
 

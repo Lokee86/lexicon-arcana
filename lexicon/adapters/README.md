@@ -1,6 +1,6 @@
 # Lexicon language adapters
 
-Lexicon is currently migrating adapter ownership into native Rust implementations under `lexicon/src/adapters/`. This `lexicon/adapters/` directory contains the legacy executable implementations, parity oracles, and Go-runtime compatibility assets that remain necessary during that migration.
+Lexicon owns its native Rust language adapters under `lexicon/src/adapters/`. This `lexicon/adapters/` directory contains the remaining active external runtimes (`go-semantic` for Go, `typescript` for JavaScript/TypeScript/Svelte, `csharp` for C#) and retained non-Go parity/fixture suites (`python`, `ruby`, `rust`). Legacy Go adapters (`c-family`, `gdscript`, `generic`, `java`, `kotlin`, `lotusscript`) and the legacy Go Lexicon engine (`cmd/`, `internal/`, `go.mod`) were retired in `0.2.0`.
 
 Both boundaries implement the same language semantics and facts-v1 meaning; they differ in execution mechanics.
 
@@ -33,17 +33,11 @@ Those boundaries keep one language implementation reusable by every Warlock cons
 
 | Folder | Language surface | Implementation | Primary semantic frontend |
 | --- | --- | --- | --- |
-| [c-family/](c-family/README.md) | C and C++ | Go | Official Tree-sitter C and C++ grammars |
 | [go-semantic/](go-semantic/) | Go private semantic helper | Go | Rust-supplied inventory + `go/parser`, `go/types`, packages, SSA, and VTA |
-| [gdscript/](gdscript/README.md) | GDScript | Go | Dedicated parser and bounded type-flow model |
 | [csharp/](csharp/README.md) | C# | C# | Roslyn compiler APIs with optional MSBuild project loading |
-| [java/](java/README.md) | Java | Go + Java | Deterministic parser plus compiler-backed `jdk.compiler` attribution |
-| [kotlin/](kotlin/README.md) | Kotlin | Go | Dedicated structural and bounded semantic resolver |
-| [generic/](generic/README.md) | Curated unsupported source extensions | Go | Conservative line-oriented fallback |
-| [lotusscript/](lotusscript/README.md) | LotusScript | Go | Dedicated parser, ODP/DXL extractor, import-scoped resolution, and conservative dataflow |
-| [python/](python/README.md) | Python | Python | Standard-library `ast` |
-| [ruby/](ruby/README.md) | Ruby | Ruby | Standard-library `Ripper` |
-| [rust/](rust/README.md) | Rust | Rust | `syn` and Cargo metadata |
+| [python/](python/README.md) | Python parity oracle | Python | Standard-library `ast` |
+| [ruby/](ruby/README.md) | Ruby parity oracle | Ruby | Standard-library `Ripper` |
+| [rust/](rust/README.md) | Rust parity fixtures | Rust | `syn` and Cargo metadata |
 | [typescript/](typescript/README.md) | JavaScript, TypeScript, and Svelte script blocks | TypeScript | TypeScript compiler API and Svelte script extraction |
 
 ## Shared execution contract
@@ -100,20 +94,20 @@ Cross-language record meaning belongs in `spec/`. Shared scan/storage orchestrat
 
 | Adapter boundary | Primary implementation | Related tests |
 | --- | --- | --- |
-| Supported language registry | `internal/languages/registry.go` | language registry tests |
-| Adapter discovery, fingerprints, and execution | `internal/adapters/registry.go`, `runner.go`, `runner_packaged.go` | adapter runner/registry tests |
-| Shared facts contract | `spec/facts-v1.md` | object-store contract tests |
-| C/C++ | `adapters/c-family/` | package-local Go tests |
-| Go private semantic helper | `adapters/go-semantic/` | helper Go tests plus native Rust Go-adapter tests |
-| GDScript | `adapters/gdscript/` | package-local Go tests |
-| C# | `adapters/csharp/` | .NET adapter tests |
-| Java | `adapters/java/` | package-local Go tests plus embedded compiler fixtures |
-| Kotlin | `adapters/kotlin/` | package-local Go tests |
-| Generic fallback | `adapters/generic/` | package-local Go tests |
-| LotusScript | `adapters/lotusscript/` | package-local Go tests |
-| Python | `adapters/python/lexicon_python/` | `adapters/python/tests/` |
-| Ruby | `adapters/ruby/` | `adapters/ruby/test/` |
-| Rust | `adapters/rust/src/` | Rust module tests and fixtures |
+| Supported language registry | `src/languages/` | `tests/adapter_registry.rs` |
+| Adapter discovery, fingerprints, and execution | `src/adapters/host.rs`, `src/adapters/mod.rs` | `tests/adapter_host.rs` |
+| Shared facts contract | `spec/facts-v1.md` | `tests/facts_contract.rs`, `tests/storage_binary.rs` |
+| C/C++ | `src/adapters/c_family/` | `tests/c_family_adapter.rs` |
+| Go | `src/adapters/go/` + `adapters/go-semantic/` | helper Go tests plus native Rust Go-adapter tests |
+| GDScript | `src/adapters/gdscript/` | `tests/gdscript_adapter.rs` |
+| C# | `adapters/csharp/` | `adapters/csharp/tests/` |
+| Java | `src/adapters/java/` | `tests/java_adapter.rs` (`testdata/java/`) |
+| Kotlin | `src/adapters/kotlin/` | `tests/kotlin_adapter.rs` (`testdata/kotlin/`) |
+| Generic fallback | `src/adapters/generic/` | `tests/generic_adapter.rs` |
+| LotusScript | `src/adapters/lotusscript/` | `tests/lotusscript_adapter.rs` |
+| Python | `src/adapters/python/` (oracle: `adapters/python/`) | `tests/python_adapter.rs` |
+| Ruby | `src/adapters/ruby/` (oracle: `adapters/ruby/`) | `tests/ruby_adapter.rs` |
+| Rust | `src/adapters/rust/` (fixtures: `adapters/rust/tests/fixtures/`) | `tests/rust_adapter.rs` |
 | JavaScript/TypeScript/Svelte | `adapters/typescript/src/` | `adapters/typescript/tests/` |
 
 Adapters own language discovery and semantics only. Snapshot publication, cross-language interstack resolution, and graph storage belong elsewhere.

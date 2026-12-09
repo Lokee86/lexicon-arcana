@@ -24,9 +24,9 @@ pitlord check --repo . --policy tools/pitlord/policy.json
 The current policy protects:
 
 - ADR 0006 and the active retirement decision;
-- independently buildable Lexicon and Arcana roots;
+- independently buildable Rust `lexicon`, `lexicon-cli`, and `arcana` crate roots;
 - Lexicon independence from retired Grimoire implementation packages;
-- bounded Lexicon external-consumer execution;
+- timeout-bounded Rust Lexicon external-consumer execution (`lexicon/src/consumer/`);
 - explicit root build/test/release ownership;
 - absence of Grimoire from active build, install, and release surfaces;
 - generated-state ignore ownership.
