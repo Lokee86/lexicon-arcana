@@ -8,6 +8,7 @@ pub mod api;
 pub mod config;
 pub mod consumer;
 pub mod facts;
+pub(crate) mod fast_hash;
 pub mod identity;
 pub mod interstack;
 pub mod languages;

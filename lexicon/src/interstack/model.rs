@@ -1,8 +1,9 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::Value;
 
+use crate::fast_hash::FastHashMap;
 use crate::{NodeRecord, SourceSpan};
 
 use super::owner_ranges::CallableRanges;
@@ -56,10 +57,10 @@ pub(crate) struct SourceFile {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SourceIndex<'a> {
     nodes: Vec<&'a Node>,
-    callables: HashMap<String, CallableRanges>,
-    files: HashMap<String, usize>,
-    by_qname: HashMap<String, Vec<usize>>,
-    by_name: HashMap<String, Vec<usize>>,
+    callables: FastHashMap<String, CallableRanges>,
+    files: FastHashMap<String, usize>,
+    by_qname: FastHashMap<&'a str, Vec<usize>>,
+    by_name: FastHashMap<&'a str, Vec<usize>>,
 }
 
 impl<'a> SourceIndex<'a> {
@@ -67,20 +68,23 @@ impl<'a> SourceIndex<'a> {
         let capacity = libraries.iter().map(|library| library.nodes.len()).sum();
         let mut index = Self {
             nodes: Vec::with_capacity(capacity),
-            ..Self::default()
+            callables: FastHashMap::default(),
+            files: FastHashMap::default(),
+            by_qname: FastHashMap::with_capacity_and_hasher(capacity, Default::default()),
+            by_name: FastHashMap::with_capacity_and_hasher(capacity / 2, Default::default()),
         };
-        let mut callables = HashMap::<String, Vec<usize>>::new();
+        let mut callables = FastHashMap::<String, Vec<usize>>::default();
         for library in libraries {
             for node in &library.nodes {
                 let node_index = index.nodes.len();
                 index
                     .by_qname
-                    .entry(node.qualified_name.clone())
+                    .entry(node.qualified_name.as_str())
                     .or_default()
                     .push(node_index);
                 index
                     .by_name
-                    .entry(node.name.clone())
+                    .entry(node.name.as_str())
                     .or_default()
                     .push(node_index);
                 let path = normalize_source_path(&node.path);

@@ -97,7 +97,7 @@ impl Resolver<'_> {
                 }
                 (
                     BTreeSet::new(),
-                    if direct_reason == "missing-target" {
+                    if direct_reason.is_empty() || direct_reason == "missing-target" {
                         "dynamic-target".into()
                     } else {
                         direct_reason

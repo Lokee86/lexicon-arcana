@@ -108,9 +108,13 @@ fn absolute(path: &Path) -> Result<PathBuf, RepositoryError> {
 
 #[cfg(windows)]
 fn mark_hidden(path: &Path) -> Result<(), RepositoryError> {
+    let raw = path.to_string_lossy();
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
     let status = Command::new("attrib")
         .arg("+H")
-        .arg(path)
+        .arg(stripped)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .status()
         .map_err(|error| RepositoryError::new(format!("hide state directory: {error}")))?;
     if status.success() {

@@ -1,6 +1,7 @@
 mod analysis_run;
 mod assembly;
 mod budget;
+mod direct;
 mod engine;
 mod engine_support;
 mod execute;
@@ -13,7 +14,7 @@ mod legacy_wire;
 mod model;
 mod planner;
 mod planner_changes;
-mod python_config;
+pub(crate) mod python_config;
 mod python_scope;
 mod rebuild;
 mod sources;

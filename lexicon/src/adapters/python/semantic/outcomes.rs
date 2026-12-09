@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use super::super::facts::Facts;
 use super::super::model::CallInfo;
@@ -10,18 +10,19 @@ pub fn emit(calls: &[CallInfo], facts: &mut Facts) {
         .values()
         .filter(|info| info.is_async)
         .map(|info| info.node_id.clone())
-        .collect::<BTreeSet<_>>();
+        .collect::<HashSet<_>>();
     if async_ids.is_empty() {
         return;
     }
 
     let proven_spans = facts
         .edges
-        .values()
+        .iter()
+        .map(|entry| &entry.0)
         .filter(|edge| edge.relation == "calls" && async_ids.contains(&edge.target))
         .filter_map(|edge| edge.span.as_ref())
         .map(span_key)
-        .collect::<BTreeSet<_>>();
+        .collect::<HashSet<_>>();
     if proven_spans.is_empty() {
         return;
     }

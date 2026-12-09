@@ -1,3 +1,4 @@
+use crate::fast_hash::FastHashMap;
 use crate::{FactHeader, FactRecord, FactStream, StorageError, ValidationError};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -124,21 +125,31 @@ impl Analysis {
     pub(crate) fn groups(&self, allowed: Option<&BTreeSet<String>>) -> RecordGroups<'_> {
         let started = crate::perf::start();
         let node_owners = node_owners(&self.records);
-        let mut groups = RecordGroups::default();
+        let mut owned_map: FastHashMap<Cow<'_, str>, Vec<&FactRecord>> =
+            FastHashMap::with_capacity_and_hasher(
+                allowed.map_or(0, BTreeSet::len),
+                Default::default(),
+            );
+        let mut shared = Vec::new();
         for record in &self.records {
             let owner = record_owner(record, &node_owners);
             if let Some(owner) = owner
                 && allowed.is_none_or(|allowed| allowed.contains(owner.as_ref()))
             {
-                if let Some(records) = groups.owned.get_mut(owner.as_ref()) {
+                if let Some(records) = owned_map.get_mut(owner.as_ref()) {
                     records.push(record);
                 } else {
-                    groups.owned.insert(owner.into_owned(), vec![record]);
+                    owned_map.insert(owner, vec![record]);
                 }
                 continue;
             }
-            groups.shared.push(record);
+            shared.push(record);
         }
+        let owned = owned_map
+            .into_iter()
+            .map(|(owner, records)| (owner.into_owned(), records))
+            .collect::<BTreeMap<_, _>>();
+        let groups = RecordGroups { owned, shared };
         if let Some(started) = started {
             let owned_records = groups
                 .owned
@@ -172,19 +183,25 @@ pub(crate) fn normalized_paths(paths: &[String]) -> Vec<String> {
     result.into_iter().collect()
 }
 
-fn node_owners<'a>(records: &'a [FactRecord]) -> BTreeMap<&'a str, Cow<'a, str>> {
-    records
+fn node_owners<'a>(records: &'a [FactRecord]) -> FastHashMap<&'a str, Cow<'a, str>> {
+    let node_count = records
         .iter()
-        .filter_map(|record| match record {
-            FactRecord::Node(node) => direct_owner(record).map(|owner| (node.id.as_str(), owner)),
-            _ => None,
-        })
-        .collect()
+        .filter(|record| matches!(record, FactRecord::Node(_)))
+        .count();
+    let mut map = FastHashMap::with_capacity_and_hasher(node_count, Default::default());
+    for record in records {
+        if let FactRecord::Node(node) = record
+            && let Some(owner) = direct_owner(record)
+        {
+            map.insert(node.id.as_str(), owner);
+        }
+    }
+    map
 }
 
 fn record_owner<'a>(
     record: &'a FactRecord,
-    node_owners: &BTreeMap<&'a str, Cow<'a, str>>,
+    node_owners: &FastHashMap<&'a str, Cow<'a, str>>,
 ) -> Option<Cow<'a, str>> {
     direct_owner(record).or_else(|| match record {
         FactRecord::Edge(edge) => node_owners.get(edge.source.as_str()).cloned(),

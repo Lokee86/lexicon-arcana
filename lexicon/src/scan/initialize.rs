@@ -9,16 +9,19 @@ use super::{ScanExecutionError, ScanReport, execute_analysis_plans};
 
 impl ScanEngine {
     pub(crate) fn initialize_full_locked(&self) -> Result<ScanReport, ScanExecutionError> {
-        let head = self.git.head_option()?;
+        if self.git.is_none() {
+            return self.direct_initialize_locked();
+        }
+        let git = self.mirror_git();
+        let mirror = self.mirror_root();
+        let head = git.head_option()?;
         match self.store.recover_pending(head.as_deref())? {
             RecoveryOutcome::NoPending
             | RecoveryOutcome::Discarded
             | RecoveryOutcome::Published(_) => {}
         }
-        let sync_summary = self
-            .mirror
-            .sync_all_detailed(&self.repository, None, None)?;
-        remove_legacy_library(self.git.root())?;
+        let sync_summary = mirror.sync_all_detailed(&self.repository, None, None)?;
+        remove_legacy_library(git.root())?;
 
         let languages = sync_summary
             .present_languages
@@ -48,16 +51,15 @@ impl ScanEngine {
         let manifest = execute_analysis_plans(
             &self.store,
             &self.host,
-            self.mirror.root(),
+            mirror.root(),
             &temporary,
             manifest,
             &plans,
         )?;
-        let (manifest, _) = refresh_interstack(&self.store, self.mirror.root(), manifest)?;
+        let (manifest, _) = refresh_interstack(&self.store, mirror.root(), manifest)?;
         let (snapshot_id, committed_head) = self.commit_manifest_with_head(manifest)?;
-        let index_stamp = path_stamp(&self.git.git_index_path());
-        self.mirror
-            .save_committed_stat(sync_summary.stat_entries, committed_head, index_stamp);
+        let index_stamp = path_stamp(&git.git_index_path());
+        mirror.save_committed_stat(sync_summary.stat_entries, committed_head, index_stamp);
         Ok(ScanReport {
             changed: Vec::new(),
             languages,

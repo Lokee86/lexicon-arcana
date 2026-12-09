@@ -41,7 +41,7 @@ impl FactStream {
     }
 
     pub fn sort_records(&mut self) {
-        self.records.sort_by(order::compare);
+        sort_records_in_place(&mut self.records);
     }
 
     pub(crate) fn sort_records_for_export(&mut self) -> Result<(), ValidationError> {
@@ -105,9 +105,101 @@ fn tagged_record_value(record: &FactRecord) -> Result<Value, ValidationError> {
     }
 }
 
-pub(crate) fn sort_records(records: &mut Vec<FactRecord>) -> Result<(), ValidationError> {
-    records.sort_by(order::compare);
+pub(crate) fn sort_records(records: &mut [FactRecord]) -> Result<(), ValidationError> {
+    sort_records_in_place(records);
     Ok(())
+}
+
+const PARALLEL_SORT_THRESHOLD: usize = 16_384;
+const MAX_SORT_WORKERS: usize = 16;
+
+fn is_sorted_parallel(records: &[FactRecord], workers: usize) -> bool {
+    if records.len() < 2 {
+        return true;
+    }
+    if workers <= 1 || records.len() < PARALLEL_SORT_THRESHOLD {
+        return !records
+            .windows(2)
+            .any(|pair| order::compare(&pair[0], &pair[1]).is_gt());
+    }
+    let chunk_size = records.len().div_ceil(workers);
+    let ranges = (0..records.len())
+        .step_by(chunk_size)
+        .map(|start| start..(start + chunk_size).min(records.len()))
+        .collect::<Vec<_>>();
+    std::thread::scope(|scope| {
+        let handles = ranges
+            .into_iter()
+            .map(|range| {
+                scope.spawn(move || {
+                    let end_inclusive = (range.end + 1).min(records.len());
+                    !records[range.start..end_inclusive]
+                        .windows(2)
+                        .any(|pair| order::compare(&pair[0], &pair[1]).is_gt())
+                })
+            })
+            .collect::<Vec<_>>();
+        handles
+            .into_iter()
+            .all(|handle| handle.join().expect("record order check worker"))
+    })
+}
+
+fn sort_records_in_place(records: &mut [FactRecord]) {
+    if records.len() < 2 {
+        return;
+    }
+    let workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .clamp(1, MAX_SORT_WORKERS);
+    if is_sorted_parallel(records, workers) {
+        return;
+    }
+    if workers <= 1 || records.len() < PARALLEL_SORT_THRESHOLD {
+        records.sort_unstable_by(order::compare);
+        return;
+    }
+    let max_depth = (usize::BITS - workers.leading_zeros()) as usize + 1;
+    parallel_qsort(records, max_depth);
+}
+
+fn parallel_qsort(slice: &mut [FactRecord], depth: usize) {
+    if slice.len() < PARALLEL_SORT_THRESHOLD || depth == 0 {
+        slice.sort_unstable_by(order::compare);
+        return;
+    }
+    let mid = slice.len() / 2;
+    let last = slice.len() - 1;
+    if order::compare(&slice[mid], &slice[0]).is_lt() {
+        slice.swap(0, mid);
+    }
+    if order::compare(&slice[last], &slice[0]).is_lt() {
+        slice.swap(0, last);
+    }
+    if order::compare(&slice[last], &slice[mid]).is_lt() {
+        slice.swap(mid, last);
+    }
+    slice.swap(mid, last);
+    let mut store = 0;
+    for index in 0..last {
+        if order::compare(&slice[index], &slice[last]).is_lt() {
+            slice.swap(store, index);
+            store += 1;
+        }
+    }
+    slice.swap(store, last);
+    let (left, rest) = slice.split_at_mut(store);
+    let (_, right) = rest.split_at_mut(1);
+    if left.len() >= PARALLEL_SORT_THRESHOLD && right.len() >= PARALLEL_SORT_THRESHOLD {
+        std::thread::scope(|scope| {
+            scope.spawn(|| parallel_qsort(left, depth - 1));
+            parallel_qsort(right, depth - 1);
+        });
+    } else {
+        parallel_qsort(left, depth - 1);
+        parallel_qsort(right, depth - 1);
+    }
 }
 
 fn tagged_value<T: serde::Serialize>(record: &str, value: &T) -> Result<Value, ValidationError> {

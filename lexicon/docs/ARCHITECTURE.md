@@ -67,7 +67,7 @@ The separate Rust `lexicon-cli` crate is a thin host over the Rust `lexicon` lib
 
 The Rust repository/configuration modules define relevant source discovery and permanent exclusions. `.lexiconignore` adds repository-specific gitignore-compatible exclusions but cannot re-include permanent state, dependency, or build directories.
 
-The Rust repository state layer maintains a private source mirror beneath `.lexicon/repo`. Its Git repository is a change detector between successful Lexicon publications. It is deliberately not a second user-facing source history.
+The Rust repository state layer tracks the relevant working tree directly via a compact, racy-stat-guarded index at `.lexicon/source-state-v1` (parallel SHA-256 content hashes, file stamps, `pyproject.toml` semantic config fingerprint, and deterministic `state_digest`). It detects added, modified, deleted, and `R100`-renamed files without duplicating repository files or running Git commits, working identically on Git and non-Git repositories. Existing repositories containing a legacy `.lexicon/repo` private Git mirror upgrade seamlessly on the next scan and remain readable by `doctor`.
 
 ### Adapter orchestration
 
@@ -115,8 +115,8 @@ A normal scan performs this sequence:
 
 1. resolve the initialized repository and acquire the repository update lock;
 2. load configuration, the current manifest, and any recoverable pending publication;
-3. mirror the current relevant source tree;
-4. calculate changed, added, deleted, renamed, and configuration paths;
+3. scan the current relevant working tree against `.lexicon/source-state-v1` (skipping racy-stat-verified clean files and hashing changed candidates in parallel);
+4. calculate changed, added, deleted, renamed (`R100`), and configuration paths;
 5. determine affected languages and safe complete or scoped plans;
 6. execute adapters under the resource scheduler;
 7. validate each adapter's typed analysis against the current adapter and facts contracts;

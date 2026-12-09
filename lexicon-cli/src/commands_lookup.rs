@@ -279,7 +279,7 @@ fn prepare_store(options: &LookupOptions) -> Result<Store, String> {
     let state = state_root(&root);
     if !options.no_refresh
         && options.snapshot.eq_ignore_ascii_case("CURRENT")
-        && state.join("repo").join(".git").exists()
+        && (state.join("source-state-v1").is_file() || state.join("repo").join(".git").exists())
     {
         let lexicon = Lexicon::open(&root).map_err(|error| error.to_string())?;
         lexicon

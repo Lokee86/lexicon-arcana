@@ -1,11 +1,15 @@
 use super::incremental;
-use super::model::{FactHeader, FactRecord};
+use super::model::{FactHeader, FactRecord, NodeRecord};
 use super::order;
 use super::path;
 use crate::FACT_SCHEMA_VERSION;
+use crate::fast_hash::FastHashMap;
 use crate::identity::validate_sha256_id;
 use std::collections::BTreeMap;
 use std::fmt;
+
+const PARALLEL_VALIDATE_THRESHOLD: usize = 16_384;
+const MAX_VALIDATE_WORKERS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidationError {
@@ -59,45 +63,140 @@ pub(crate) fn parts(
     records: &[FactRecord],
 ) -> Result<(), ValidationError> {
     header(header_value)?;
-    let mut nodes = BTreeMap::new();
+    let is_incremental = header_value.mode.as_deref() == Some("incremental");
+    let workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .clamp(1, MAX_VALIDATE_WORKERS);
+
+    if workers <= 1 || records.len() < PARALLEL_VALIDATE_THRESHOLD {
+        for record in records {
+            record_fields(record)?;
+        }
+        if records
+            .windows(2)
+            .any(|pair| order::compare(&pair[0], &pair[1]).is_gt())
+        {
+            return Err(ValidationError::NonCanonicalOrder);
+        }
+    } else {
+        let chunk_size = records.len().div_ceil(workers);
+        let ranges = (0..records.len())
+            .step_by(chunk_size)
+            .map(|start| start..(start + chunk_size).min(records.len()))
+            .collect::<Vec<_>>();
+        std::thread::scope(|scope| {
+            let handles = ranges
+                .into_iter()
+                .map(|range| {
+                    scope.spawn(move || -> Result<(), ValidationError> {
+                        for record in &records[range.clone()] {
+                            record_fields(record)?;
+                        }
+                        let end_inclusive = (range.end + 1).min(records.len());
+                        if records[range.start..end_inclusive]
+                            .windows(2)
+                            .any(|pair| order::compare(&pair[0], &pair[1]).is_gt())
+                        {
+                            return Err(ValidationError::NonCanonicalOrder);
+                        }
+                        Ok(())
+                    })
+                })
+                .collect::<Vec<_>>();
+            let mut first_error = None;
+            for handle in handles {
+                let result = handle.join().expect("record validation worker");
+                if first_error.is_none()
+                    && let Err(error) = result
+                {
+                    first_error = Some(error);
+                }
+            }
+            if let Some(error) = first_error {
+                return Err(error);
+            }
+            Ok(())
+        })?;
+    }
+
+    let node_count = records
+        .iter()
+        .filter(|record| matches!(record, FactRecord::Node(_)))
+        .count();
+    let mut nodes: FastHashMap<&str, &NodeRecord> =
+        FastHashMap::with_capacity_and_hasher(node_count, Default::default());
     let mut owners = BTreeMap::new();
 
     for record in records {
-        record_fields(record)?;
         if let FactRecord::Node(node) = record {
-            if let Some(existing) = nodes.insert(node.id.clone(), node)
+            if let Some(existing) = nodes.insert(node.id.as_str(), node)
                 && existing != node
             {
                 return Err(ValidationError::ConflictingNode(node.id.clone()));
             }
-            if let Some(owner) = incremental::direct_owner(record) {
+            if is_incremental && let Some(owner) = incremental::direct_owner(record) {
                 owners.insert(node.id.clone(), owner.to_owned());
             }
         }
     }
 
-    if records
-        .windows(2)
-        .any(|pair| order::compare(&pair[0], &pair[1]).is_gt())
-    {
-        return Err(ValidationError::NonCanonicalOrder);
-    }
-
-    for record in records {
-        let source = match record {
-            FactRecord::Edge(edge) => Some(edge.source.as_str()),
-            FactRecord::Unresolved(value) => Some(value.source.as_str()),
-            FactRecord::Node(_) => None,
-        };
-        if let Some(source) = source
-            && !nodes.contains_key(source)
-            && header_value.language != "interstack"
-        {
-            return Err(ValidationError::UnknownSource(source.to_owned()));
+    if header_value.language != "interstack" {
+        if workers <= 1 || records.len() < PARALLEL_VALIDATE_THRESHOLD {
+            for record in records {
+                let source = match record {
+                    FactRecord::Edge(edge) => Some(edge.source.as_str()),
+                    FactRecord::Unresolved(value) => Some(value.source.as_str()),
+                    FactRecord::Node(_) => None,
+                };
+                if let Some(source) = source
+                    && !nodes.contains_key(source)
+                {
+                    return Err(ValidationError::UnknownSource(source.to_owned()));
+                }
+            }
+        } else {
+            let chunk_size = records.len().div_ceil(workers);
+            let nodes_ref = &nodes;
+            std::thread::scope(|scope| {
+                let handles = records
+                    .chunks(chunk_size)
+                    .map(|chunk| {
+                        scope.spawn(move || -> Result<(), ValidationError> {
+                            for record in chunk {
+                                let source = match record {
+                                    FactRecord::Edge(edge) => Some(edge.source.as_str()),
+                                    FactRecord::Unresolved(value) => Some(value.source.as_str()),
+                                    FactRecord::Node(_) => None,
+                                };
+                                if let Some(source) = source
+                                    && !nodes_ref.contains_key(source)
+                                {
+                                    return Err(ValidationError::UnknownSource(source.to_owned()));
+                                }
+                            }
+                            Ok(())
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let mut first_error = None;
+                for handle in handles {
+                    let result = handle.join().expect("source validation worker");
+                    if first_error.is_none()
+                        && let Err(error) = result
+                    {
+                        first_error = Some(error);
+                    }
+                }
+                if let Some(error) = first_error {
+                    return Err(error);
+                }
+                Ok(())
+            })?;
         }
     }
 
-    if header_value.mode.as_deref() == Some("incremental") {
+    if is_incremental {
         incremental::validate(header_value, records, &owners)?;
     }
     Ok(())

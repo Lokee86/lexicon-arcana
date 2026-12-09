@@ -29,11 +29,9 @@ impl Lexicon {
         let repository = absolute(repository.as_ref())?;
         let config = load_config(&repository).map_err(LexiconError::new)?;
         let state_root = state_root(&repository);
-        let git = StateRepository::open(state_root.join("repo"))?;
         let adapter_root = host.root().to_path_buf();
-        let engine = ScanEngine::new(
+        let engine = ScanEngine::direct(
             &repository,
-            git,
             Store::new(&state_root),
             host,
             config.enabled_languages,
@@ -98,9 +96,8 @@ impl Lexicon {
         }
         .map_err(LexiconError::new)?;
 
-        let git = StateRepository::ensure(state_root.join("repo"))?;
         let adapter_root = PathBuf::from(&config.adapter_root);
-        let engine = ScanEngine::new(&repository, git, store, host, config.enabled_languages);
+        let engine = ScanEngine::direct(&repository, store, host, config.enabled_languages);
         let report = engine.initialize_full_locked()?;
         let value = Self {
             repository,
@@ -150,8 +147,8 @@ impl Lexicon {
         self.engine.store()
     }
 
-    pub fn state_repository(&self) -> &StateRepository {
-        self.engine.state_repository()
+    pub fn state_repository(&self) -> Option<&StateRepository> {
+        self.engine.optional_state_repository()
     }
 }
 

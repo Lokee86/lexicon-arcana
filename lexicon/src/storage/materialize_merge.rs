@@ -20,7 +20,7 @@ impl Store {
     ) -> Result<String, StorageError> {
         let started = crate::perf::start();
         if previous.shared_object_id.is_empty() {
-            let mut records = updates.iter().map(|record| (*record).clone()).collect();
+            let mut records: Vec<_> = updates.iter().map(|record| (*record).clone()).collect();
             crate::facts::sort_records(&mut records)
                 .map_err(|error| materialization(error.to_string()))?;
             let id = self.write_language_shared_records(entry, &records)?;

@@ -57,11 +57,10 @@ impl Resolver<'_> {
                     callables: current.clone(),
                     ..TypeShape::default()
                 };
-                let previous = self
-                    .decorator_argument_shapes
+                let previous = std::sync::Arc::make_mut(&mut self.decorator_argument_shapes)
                     .remove(&key)
                     .unwrap_or_default();
-                self.decorator_argument_shapes
+                std::sync::Arc::make_mut(&mut self.decorator_argument_shapes)
                     .insert(key.clone(), previous.merge(incoming));
                 self.parameter_cache.remove(&key);
                 self.return_cache.remove(&decorator_info.node_id);
@@ -76,17 +75,56 @@ impl Resolver<'_> {
                 }
             }
             if current != BTreeSet::from([info.node_id.clone()]) {
-                self.effective_targets.insert(info.node_id, current);
+                std::sync::Arc::make_mut(&mut self.effective_targets).insert(info.node_id, current);
             }
         }
     }
 
-    pub(super) fn index_direct_callers(&mut self) -> HashMap<String, Vec<usize>> {
-        let mut callers: HashMap<String, Vec<usize>> = HashMap::new();
+    pub(super) fn index_direct_callers(&mut self, workers: usize) -> HashMap<String, Vec<usize>> {
         let calls = self.calls;
-        for (index, call) in calls.iter().enumerate() {
-            for target in self.direct_syntactic_targets(call) {
-                callers.entry(target).or_default().push(index);
+        let worker_count = workers.max(1);
+        if worker_count == 1 || calls.len() <= super::CALL_CHUNK_SIZE {
+            let mut callers: HashMap<String, Vec<usize>> = HashMap::new();
+            for (index, call) in calls.iter().enumerate() {
+                for target in self.direct_syntactic_targets(call) {
+                    callers.entry(target).or_default().push(index);
+                }
+            }
+            return callers;
+        }
+
+        let chunk_size = calls.len().div_ceil(worker_count);
+        let slices = (0..calls.len())
+            .step_by(chunk_size)
+            .map(|start| start..(start + chunk_size).min(calls.len()))
+            .collect::<Vec<_>>();
+        let partials = std::thread::scope(|scope| {
+            let handles = slices
+                .into_iter()
+                .map(|range| {
+                    let mut resolver = self.fork();
+                    scope.spawn(move || {
+                        let mut local: HashMap<String, Vec<usize>> = HashMap::new();
+                        for index in range {
+                            let call = &calls[index];
+                            for target in resolver.direct_syntactic_targets(call) {
+                                local.entry(target).or_default().push(index);
+                            }
+                        }
+                        local
+                    })
+                })
+                .collect::<Vec<_>>();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("python direct callers worker"))
+                .collect::<Vec<_>>()
+        });
+
+        let mut callers: HashMap<String, Vec<usize>> = HashMap::new();
+        for partial in partials {
+            for (target, indices) in partial {
+                callers.entry(target).or_default().extend(indices);
             }
         }
         callers

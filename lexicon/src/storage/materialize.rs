@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::analysis::normalized_paths;
-use super::materialize_parallel::write_full_file_objects;
+use super::materialize_parallel::{write_full_file_objects, write_full_file_objects_with_hashes};
 use super::materialize_support::{
     language_metadata, materialization, require_incremental_scope, require_language, source_map,
 };
@@ -62,6 +62,62 @@ impl Store {
         };
         // Full analysis already owns all canonical records. Build the index
         // directly from those borrowed records, without decoding fact objects.
+        materialized.dependency_index_id = self.index_full_language(&materialized, &groups)?;
+        Ok(materialized)
+    }
+
+    pub(crate) fn build_full_language_with_hashes(
+        &self,
+        analysis: &Analysis,
+        source_hashes: &BTreeMap<String, (String, u64)>,
+        language: &str,
+        analysis_config_id: &str,
+        adapter_fingerprint: &str,
+    ) -> Result<LanguageEntry, StorageError> {
+        require_language(analysis, language)?;
+        if analysis.is_incremental() {
+            return Err(materialization(
+                "full materialization received incremental analysis",
+            ));
+        }
+        let source_bytes = source_hashes.values().map(|(_, size)| *size).sum::<u64>();
+        let allowed: BTreeSet<String> = source_hashes.keys().cloned().collect();
+        let groups = analysis.groups(Some(&allowed));
+        let owned_records = groups
+            .owned
+            .values()
+            .map(|records| records.len() as u64)
+            .sum::<u64>();
+        let shared_records = groups.shared.len() as u64;
+        let entry = language_metadata(analysis, analysis_config_id, adapter_fingerprint);
+
+        let hashes_map: BTreeMap<&str, String> = source_hashes
+            .iter()
+            .map(|(path, (digest, _))| (path.as_str(), digest.clone()))
+            .collect();
+        let objects_started = crate::perf::start();
+        let files = write_full_file_objects_with_hashes(self, &entry, hashes_map, &groups)?;
+        let shared_object_id = self.write_language_shared_object(&entry, &groups.shared)?;
+        if let Some(objects_started) = objects_started {
+            crate::perf::emit(
+                &format!("{}.object_construction_cas", language),
+                objects_started.elapsed(),
+                &[
+                    ("file_objects", files.len() as u64),
+                    ("shared_objects", u64::from(!shared_object_id.is_empty())),
+                    ("owned_records", owned_records),
+                    ("shared_records", shared_records),
+                    ("record_clones", 0),
+                    ("record_references", owned_records + shared_records),
+                    ("source_bytes", source_bytes),
+                ],
+            );
+        }
+        let mut materialized = LanguageEntry {
+            files: Some(files),
+            shared_object_id,
+            ..entry
+        };
         materialized.dependency_index_id = self.index_full_language(&materialized, &groups)?;
         Ok(materialized)
     }

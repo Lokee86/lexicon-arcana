@@ -106,6 +106,16 @@ impl Store {
         records: &[&FactRecord],
     ) -> Result<FileEntry, StorageError> {
         let source_content_id = content_id(source);
+        self.write_language_file_object_with_hash(entry, path, source_content_id, records)
+    }
+
+    pub(crate) fn write_language_file_object_with_hash(
+        &self,
+        entry: &LanguageEntry,
+        path: &str,
+        source_content_id: String,
+        records: &[&FactRecord],
+    ) -> Result<FileEntry, StorageError> {
         let object_id = self.write_object_view(&ObjectView {
             language: &entry.language,
             owner: path,

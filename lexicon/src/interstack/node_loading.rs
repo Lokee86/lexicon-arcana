@@ -30,10 +30,11 @@ pub(crate) fn library_from_entry_with_signatures(
     }
     let loaded = load_nodes_per_object(store, &objects)?;
     let mut signatures = BTreeMap::new();
-    let mut nodes = Vec::new();
-    for ((_, path), object_nodes) in objects.into_iter().zip(loaded) {
-        if let Some(path) = path {
-            signatures.insert(path.to_owned(), node_signatures(&object_nodes));
+    let total_nodes = loaded.iter().map(|(nodes, _)| nodes.len()).sum();
+    let mut nodes = Vec::with_capacity(total_nodes);
+    for ((_, path), (object_nodes, sig)) in objects.into_iter().zip(loaded) {
+        if let (Some(path), Some(sig)) = (path, sig) {
+            signatures.insert(path.to_owned(), sig);
         }
         nodes.extend(object_nodes);
     }
@@ -125,10 +126,12 @@ pub(crate) fn node_signatures(nodes: &[Node]) -> FileNodeSignatures {
     }
 }
 
+type LoadedObjectNodes = (Vec<Node>, Option<FileNodeSignatures>);
+
 fn load_nodes_per_object(
     store: &Store,
     objects: &[(&str, Option<&str>)],
-) -> Result<Vec<Vec<Node>>, ScanExecutionError> {
+) -> Result<Vec<LoadedObjectNodes>, ScanExecutionError> {
     if objects.is_empty() {
         return Ok(Vec::new());
     }
@@ -143,13 +146,17 @@ fn load_nodes_per_object(
     if workers == 1 {
         return objects
             .iter()
-            .map(|(object_id, _)| load_object_nodes(store, object_id))
+            .map(|(object_id, path)| {
+                let nodes = load_object_nodes(store, object_id)?;
+                let sig = path.map(|_| node_signatures(&nodes));
+                Ok((nodes, sig))
+            })
             .collect();
     }
 
     let mut buckets = (0..workers).map(|_| Vec::new()).collect::<Vec<_>>();
-    for (index, (object_id, _)) in objects.iter().copied().enumerate() {
-        buckets[index % workers].push((index, object_id));
+    for (index, &(object_id, path)) in objects.iter().enumerate() {
+        buckets[index % workers].push((index, object_id, path.is_some()));
     }
 
     thread::scope(|scope| {
@@ -159,7 +166,11 @@ fn load_nodes_per_object(
                 scope.spawn(move || {
                     bucket
                         .into_iter()
-                        .map(|(index, object_id)| Ok((index, load_object_nodes(store, object_id)?)))
+                        .map(|(index, object_id, want_sig)| {
+                            let nodes = load_object_nodes(store, object_id)?;
+                            let sig = want_sig.then(|| node_signatures(&nodes));
+                            Ok((index, nodes, sig))
+                        })
                         .collect::<Result<Vec<_>, ScanExecutionError>>()
                 })
             })
@@ -167,13 +178,13 @@ fn load_nodes_per_object(
 
         let mut ordered = (0..objects.len())
             .map(|_| None)
-            .collect::<Vec<Option<Vec<Node>>>>();
+            .collect::<Vec<Option<(Vec<Node>, Option<FileNodeSignatures>)>>>();
         for handle in handles {
             let completed = handle
                 .join()
                 .map_err(|_| ScanExecutionError::new("Interstack node loader panicked"))??;
-            for (index, nodes) in completed {
-                ordered[index] = Some(nodes);
+            for (index, nodes, sig) in completed {
+                ordered[index] = Some((nodes, sig));
             }
         }
 

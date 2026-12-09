@@ -27,18 +27,33 @@ pub fn extract_repository(
     let tracker = Arc::new(LifetimeTracker::default());
 
     let fragments = if worker_count == 1 {
-        ranges
-            .iter()
-            .enumerate()
-            .map(|(index, range)| extract_range(repository, range.clone(), index, tracker.as_ref()))
-            .collect::<Result<Vec<_>, _>>()?
+        let mut worker_facts = Facts::new(repository.name.clone());
+        for (index, range) in ranges.iter().enumerate() {
+            extract_range(
+                repository,
+                range.clone(),
+                index,
+                tracker.as_ref(),
+                &mut worker_facts,
+            )?;
+        }
+        vec![worker_facts]
     } else {
         extract_parallel(repository, &ranges, worker_count, Arc::clone(&tracker))?
     };
 
+    let _ = merge_fan_in;
     let merge_started = crate::perf::start();
-    let merged = reduce_fragments(fragments, merge_fan_in.max(2));
-    facts.merge_from(merged);
+    let merged = Facts::merge_all(fragments);
+    if facts.nodes.is_empty()
+        && facts.edges.is_empty()
+        && facts.unresolved.is_empty()
+        && facts.modules.is_empty()
+    {
+        *facts = merged;
+    } else {
+        facts.merge_from(merged);
+    }
     if let Some(started) = merge_started {
         crate::perf::emit(
             "python.extract_reduce",
@@ -58,11 +73,21 @@ fn extract_parallel(
     ranges: &[Range<usize>],
     workers: usize,
     tracker: Arc<LifetimeTracker>,
-) -> Result<Vec<(usize, Facts)>, AdapterError> {
-    let mut buckets = (0..workers).map(|_| Vec::new()).collect::<Vec<_>>();
-    for (index, range) in ranges.iter().cloned().enumerate() {
-        buckets[index % workers].push((index, range));
-    }
+) -> Result<Vec<Facts>, AdapterError> {
+    let chunk_size = ranges.len().div_ceil(workers);
+    let buckets = ranges
+        .chunks(chunk_size)
+        .enumerate()
+        .map(|(bucket_idx, slice)| {
+            let base = bucket_idx * chunk_size;
+            slice
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(offset, range)| (base + offset, range))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
 
     thread::scope(|scope| {
         let handles = buckets
@@ -70,24 +95,28 @@ fn extract_parallel(
             .map(|bucket| {
                 let tracker = Arc::clone(&tracker);
                 scope.spawn(move || {
-                    bucket
-                        .into_iter()
-                        .map(|(index, range)| {
-                            extract_range(repository, range, index, tracker.as_ref())
-                        })
-                        .collect::<Result<Vec<_>, _>>()
+                    let mut worker_facts = Facts::new(repository.name.clone());
+                    for (index, range) in bucket {
+                        extract_range(
+                            repository,
+                            range,
+                            index,
+                            tracker.as_ref(),
+                            &mut worker_facts,
+                        )?;
+                    }
+                    Ok::<_, AdapterError>(worker_facts)
                 })
             })
             .collect::<Vec<_>>();
 
-        let mut fragments = Vec::with_capacity(ranges.len());
+        let mut fragments = Vec::with_capacity(handles.len());
         for handle in handles {
-            let values = handle
+            let worker_facts = handle
                 .join()
                 .map_err(|_| AdapterError::new("Python extraction worker panicked"))??;
-            fragments.extend(values);
+            fragments.push(worker_facts);
         }
-        fragments.sort_by_key(|(index, _)| *index);
         Ok(fragments)
     })
 }
@@ -97,8 +126,8 @@ fn extract_range(
     range: Range<usize>,
     index: usize,
     tracker: &LifetimeTracker,
-) -> Result<(usize, Facts), AdapterError> {
-    let mut facts = Facts::new(repository.name.clone());
+    facts: &mut Facts,
+) -> Result<(), AdapterError> {
     let shard_started = crate::perf::start();
     let start_index = range.start;
     let shard_files = range.end - range.start;
@@ -137,11 +166,11 @@ fn extract_range(
         let parse_ms = file_started.map_or(0, |start| start.elapsed().as_millis() as u64);
         tracker.enter(&file);
         let extract_started = crate::perf::start();
-        let result = extract_file(&file, &mut facts);
+        let result = extract_file(&file, facts);
         let extraction_ms = extract_started.map_or(0, |start| start.elapsed().as_millis() as u64);
         let semantic_started = crate::perf::start();
         if result.is_ok() {
-            semantic::emit_file_facts(&file, &mut facts);
+            semantic::emit_file_facts(&file, facts);
         }
         let semantic_ms = semantic_started.map_or(0, |start| start.elapsed().as_millis() as u64);
         tracker.exit(&file);
@@ -184,7 +213,7 @@ fn extract_range(
             ],
         );
     }
-    Ok((index, facts))
+    Ok(())
 }
 
 fn partition_ranges(files: &[SourceInput], count: usize) -> Vec<Range<usize>> {
@@ -196,8 +225,7 @@ fn partition_ranges(files: &[SourceInput], count: usize) -> Vec<Range<usize>> {
         return vec![0..files.len()];
     }
 
-    let total = files.iter().map(|file| file.size.max(1)).sum::<u64>();
-    let target = total.div_ceil(count as u64).max(1);
+    let mut remaining_total = files.iter().map(|file| file.size.max(1)).sum::<u64>();
     let mut ranges = Vec::with_capacity(count);
     let mut start = 0;
     let mut weight = 0_u64;
@@ -205,6 +233,7 @@ fn partition_ranges(files: &[SourceInput], count: usize) -> Vec<Range<usize>> {
     for (index, file) in files.iter().enumerate() {
         let remaining_files = files.len() - index;
         let remaining_ranges = count - ranges.len();
+        let target = remaining_total.div_ceil(remaining_ranges as u64).max(1);
         let file_weight = file.size.max(1);
         if index > start
             && ranges.len() < count - 1
@@ -212,6 +241,7 @@ fn partition_ranges(files: &[SourceInput], count: usize) -> Vec<Range<usize>> {
             && remaining_files >= remaining_ranges
         {
             ranges.push(start..index);
+            remaining_total = remaining_total.saturating_sub(weight);
             start = index;
             weight = 0;
         }
@@ -219,28 +249,6 @@ fn partition_ranges(files: &[SourceInput], count: usize) -> Vec<Range<usize>> {
     }
     ranges.push(start..files.len());
     ranges
-}
-
-fn reduce_fragments(mut current: Vec<(usize, Facts)>, fan_in: usize) -> Facts {
-    current.sort_by_key(|(index, _)| *index);
-    while current.len() > 1 {
-        let mut next = Vec::with_capacity(current.len().div_ceil(fan_in));
-        let mut iterator = current.into_iter();
-        while let Some((index, mut facts)) = iterator.next() {
-            for _ in 1..fan_in {
-                let Some((_, source)) = iterator.next() else {
-                    break;
-                };
-                facts.merge_from(source);
-            }
-            next.push((index, facts));
-        }
-        current = next;
-    }
-    current
-        .pop()
-        .map(|(_, facts)| facts)
-        .unwrap_or_else(|| Facts::new(String::new()))
 }
 
 #[cfg(test)]

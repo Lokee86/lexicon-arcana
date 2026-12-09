@@ -8,6 +8,9 @@ mod parameter_flow;
 mod scope;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use rustpython_parser::ast;
 
@@ -17,14 +20,68 @@ use super::super::source::dotted;
 use super::bindings::BindingResolver;
 use super::shapes::TypeShape;
 
-pub fn resolve_calls(facts: &mut Facts) {
+const CALL_CHUNK_SIZE: usize = 1024;
+
+pub fn resolve_calls(
+    facts: &mut Facts,
+    shared_modules: Arc<HashMap<String, Vec<String>>>,
+    workers: usize,
+) {
     let calls = std::mem::take(&mut facts.calls);
     let resolutions = {
-        let mut resolver = Resolver::new(facts, &calls);
-        calls
-            .iter()
-            .map(|call| resolver.resolve_call(call))
-            .collect::<Vec<_>>()
+        let mut base = Resolver::new(facts, &calls, shared_modules, workers);
+        let worker_count = workers.clamp(1, 8);
+        if worker_count == 1 || calls.len() <= CALL_CHUNK_SIZE {
+            calls
+                .iter()
+                .map(|call| base.resolve_call(call))
+                .collect::<Vec<_>>()
+        } else {
+            let chunk_count = calls.len().div_ceil(CALL_CHUNK_SIZE);
+            let next_chunk = AtomicUsize::new(0);
+            let active_workers = worker_count.min(chunk_count);
+            let chunk_results = thread::scope(|scope| {
+                let handles = (0..active_workers)
+                    .map(|_| {
+                        let mut resolver = base.fork();
+                        let next_chunk = &next_chunk;
+                        let calls_slice = calls.as_slice();
+                        scope.spawn(move || {
+                            let mut local = Vec::new();
+                            loop {
+                                let chunk_idx = next_chunk.fetch_add(1, Ordering::Relaxed);
+                                let start = chunk_idx * CALL_CHUNK_SIZE;
+                                if start >= calls_slice.len() {
+                                    break;
+                                }
+                                let end = (start + CALL_CHUNK_SIZE).min(calls_slice.len());
+                                let mut out = Vec::with_capacity(end - start);
+                                for call in &calls_slice[start..end] {
+                                    out.push(resolver.resolve_call(call));
+                                }
+                                local.push((chunk_idx, out));
+                            }
+                            local
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let mut combined = Vec::with_capacity(chunk_count);
+                for handle in handles {
+                    combined.extend(handle.join().expect("python call resolution worker"));
+                }
+                combined
+            });
+            type CallResolution = (BTreeSet<String>, String);
+            let mut ordered: Vec<Option<Vec<CallResolution>>> = vec![None; chunk_count];
+            for (chunk_idx, out) in chunk_results {
+                ordered[chunk_idx] = Some(out);
+            }
+            let mut flattened = Vec::with_capacity(calls.len());
+            for chunk in ordered.into_iter().flatten() {
+                flattened.extend(chunk);
+            }
+            flattened
+        }
     };
 
     for (call, (targets, reason)) in calls.iter().zip(resolutions) {
@@ -123,7 +180,7 @@ struct Resolver<'a> {
     facts: &'a Facts,
     calls: &'a [CallInfo],
     bindings: BindingResolver,
-    indexes: Indexes,
+    indexes: Arc<Indexes>,
     return_cache: HashMap<String, TypeShape>,
     return_active: HashSet<String>,
     parameter_cache: HashMap<(String, String), TypeShape>,
@@ -132,19 +189,24 @@ struct Resolver<'a> {
     base_cache: HashMap<String, Vec<String>>,
     mro_cache: HashMap<String, Vec<String>>,
     descendant_cache: HashMap<String, BTreeSet<String>>,
-    children_by_base: Option<HashMap<String, Vec<String>>>,
-    decorator_argument_shapes: HashMap<(String, String), TypeShape>,
-    effective_targets: HashMap<String, BTreeSet<String>>,
-    direct_callers: HashMap<String, Vec<usize>>,
+    children_by_base: Option<Arc<HashMap<String, Vec<String>>>>,
+    decorator_argument_shapes: Arc<HashMap<(String, String), TypeShape>>,
+    effective_targets: Arc<HashMap<String, BTreeSet<String>>>,
+    direct_callers: Arc<HashMap<String, Vec<usize>>>,
 }
 
 impl<'a> Resolver<'a> {
-    fn new(facts: &'a Facts, calls: &'a [CallInfo]) -> Self {
+    fn new(
+        facts: &'a Facts,
+        calls: &'a [CallInfo],
+        shared_modules: Arc<HashMap<String, Vec<String>>>,
+        workers: usize,
+    ) -> Self {
         let mut value = Self {
             facts,
             calls,
-            bindings: BindingResolver::new(facts),
-            indexes: Indexes::build(facts),
+            bindings: BindingResolver::from_shared(shared_modules),
+            indexes: Arc::new(Indexes::build(facts)),
             return_cache: HashMap::new(),
             return_active: HashSet::new(),
             parameter_cache: HashMap::new(),
@@ -154,15 +216,38 @@ impl<'a> Resolver<'a> {
             mro_cache: HashMap::new(),
             descendant_cache: HashMap::new(),
             children_by_base: None,
-            decorator_argument_shapes: HashMap::new(),
-            effective_targets: HashMap::new(),
-            direct_callers: HashMap::new(),
+            decorator_argument_shapes: Arc::new(HashMap::new()),
+            effective_targets: Arc::new(HashMap::new()),
+            direct_callers: Arc::new(HashMap::new()),
         };
         value.index_decorators();
         value.return_cache.clear();
         value.parameter_cache.clear();
-        value.direct_callers = value.index_direct_callers();
+        value.ensure_children_by_base();
+        let callers = value.index_direct_callers(workers);
+        value.direct_callers = Arc::new(callers);
         value
+    }
+
+    pub(super) fn fork(&self) -> Self {
+        Self {
+            facts: self.facts,
+            calls: self.calls,
+            bindings: BindingResolver::from_shared(self.bindings.shared_modules()),
+            indexes: Arc::clone(&self.indexes),
+            return_cache: HashMap::new(),
+            return_active: HashSet::new(),
+            parameter_cache: HashMap::new(),
+            parameter_active: HashSet::new(),
+            field_cache: HashMap::new(),
+            base_cache: HashMap::new(),
+            mro_cache: HashMap::new(),
+            descendant_cache: HashMap::new(),
+            children_by_base: self.children_by_base.as_ref().map(Arc::clone),
+            decorator_argument_shapes: Arc::clone(&self.decorator_argument_shapes),
+            effective_targets: Arc::clone(&self.effective_targets),
+            direct_callers: Arc::clone(&self.direct_callers),
+        }
     }
 
     fn resolve_call(&mut self, call: &CallInfo) -> (BTreeSet<String>, String) {

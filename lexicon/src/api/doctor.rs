@@ -63,14 +63,31 @@ pub fn doctor(repository: impl AsRef<Path>) -> Result<DoctorReport, LexiconError
         }
     };
 
-    let private_state = state_root(&repository).join("repo");
-    match verify_state_repository(&private_state) {
-        Ok(()) => report.pass("private Git state repository"),
-        Err(error) => report.fail("private Git state repository", error),
+    let state_dir = state_root(&repository);
+    let source_state_path = state_dir.join(crate::repository::SOURCE_STATE_FILE);
+    let store = Store::new(&state_dir);
+    let (manifest, snapshot_error) = verify_snapshot(&store);
+
+    if source_state_path.is_file() {
+        match crate::api::doctor_checks::verify_source_state(&source_state_path, &manifest) {
+            Ok(()) => report.pass("source state index"),
+            Err(error) => report.fail("source state index", error),
+        }
+    } else if state_dir.join("repo").exists() {
+        match verify_state_repository(&state_dir.join("repo")) {
+            Ok(()) => report.pass("private Git state repository"),
+            Err(error) => report.fail("private Git state repository", error),
+        }
+    } else {
+        report.fail(
+            "source state index",
+            format!(
+                "source state index is missing: {}",
+                source_state_path.display()
+            ),
+        );
     }
 
-    let store = Store::new(state_root(&repository));
-    let (manifest, snapshot_error) = verify_snapshot(&store);
     match &snapshot_error {
         None => report.pass("CURRENT snapshot and referenced objects"),
         Some(error) => report.fail("CURRENT snapshot and referenced objects", error),

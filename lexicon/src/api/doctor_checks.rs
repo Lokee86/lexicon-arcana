@@ -7,6 +7,18 @@ use crate::{
 use super::DoctorReport;
 use super::doctor_runtime::check_command;
 
+pub(super) fn verify_source_state(path: &Path, manifest: &SnapshotManifest) -> Result<(), String> {
+    let state = crate::repository::SourceState::load(path)
+        .ok_or_else(|| format!("source state index is corrupt: {}", path.display()))?;
+    if !manifest.state_commit.is_empty() && state.state_digest != manifest.state_commit {
+        return Err(format!(
+            "source state digest {} does not match CURRENT snapshot state {}",
+            state.state_digest, manifest.state_commit
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn verify_state_repository(path: &Path) -> Result<(), String> {
     let repository = StateRepository::open(path).map_err(|error| error.to_string())?;
     repository

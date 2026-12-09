@@ -23,7 +23,7 @@ pub(super) fn project_config_unchanged(
     project_analysis_config(&previous) == project_analysis_config(&current)
 }
 
-fn project_analysis_config(data: &[u8]) -> String {
+pub(crate) fn project_analysis_config(data: &[u8]) -> String {
     let text = String::from_utf8_lossy(data)
         .replace("\r\n", "\n")
         .replace('\r', "\n");

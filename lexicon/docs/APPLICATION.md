@@ -76,21 +76,21 @@ lexicon refs SELECTOR [--repo PATH] [--snapshot ID] [--limit N] [--json] [--no-r
 lexicon calls SELECTOR [--repo PATH] [--snapshot ID] [--limit N] [--json] [--no-refresh]
 ```
 
-`lexicon init` creates `.lexicon/repo`, performs complete analysis for the selected detected languages, creates the initial private state commit, and publishes an immutable analysis snapshot. Omitting `--languages` or using `all` enables every supported language.
+`lexicon init` scans the relevant working tree, records `.lexicon/source-state-v1`, performs complete analysis for the selected detected languages (reusing pre-hashed content IDs during object materialization), and publishes an immutable analysis snapshot without duplicating source files into `.lexicon/repo`. Omitting `--languages` or using `all` enables every supported language.
 
-`lexicon scan` replaces the private source mirror with the repository's current relevant files. The private Git repository supplies the diff from the last successful scan. For ordinary source-file modifications, Lexicon expands changed paths through the previous snapshot's reverse dependency graph, requests incremental JSONL records for that impacted file set, parses the stream once at the adapter boundary, writes replacement per-file objects, reuses every unaffected manifest entry, and publishes a new immutable snapshot. Structural changes and adapter fingerprint changes use complete-language analysis.
+`lexicon scan` diffs the current relevant working tree directly against `.lexicon/source-state-v1` (skipping racy-stat-verified clean files and hashing changed candidates in parallel). For ordinary source-file modifications, Lexicon expands changed paths through the previous snapshot's reverse dependency graph, runs scoped incremental analysis over that impacted file set, writes replacement per-file objects, reuses every unaffected manifest entry, updates `.lexicon/source-state-v1`, and publishes a new immutable snapshot. Structural changes and adapter fingerprint changes use complete-language analysis.
 
-`lexicon demon` watches the repository recursively and invokes the same scan transaction after a debounce. A periodic complete reconciliation repairs missed filesystem events.
+`lexicon demon` watches the repository recursively and invokes the same scan transaction (targeting changed paths when possible) after a debounce. A periodic complete reconciliation repairs missed filesystem events.
 
 `lexicon rebuild` forces complete analysis of all enabled detected languages or an explicit enabled subset. `lexicon languages set` updates the configured selection, removes disabled language entries from the snapshot, scans immediately, and publishes the result.
 
-`lexicon status` reports the repository, current snapshot, detected and enabled languages, and consumers. `lexicon doctor` verifies configuration, private Git state, immutable objects, adapter paths, runtime requirements, and consumer commands.
+`lexicon status` reports the repository, current snapshot, detected and enabled languages, and consumers. `lexicon doctor` verifies configuration, `.lexicon/source-state-v1` (or legacy `.lexicon/repo` when present), immutable objects, adapter paths, runtime requirements, and consumer commands.
 
 `lexicon export` reconstructs verified standalone JSONL libraries. `lexicon gc` deletes only unreachable snapshots and objects while preserving retention and consumer pins. Consumer commands manage and invoke deterministic post-publication hooks.
 
 `lexicon find` performs bounded deterministic matching over node names, qualified names, paths, and kinds using a snapshot-bound flat lookup index (`.lexicon/lookup-index/<snapshot>.bin`), ranking primary declarations first and filtering local variables/parameters by default unless `--all` or an explicit `--kind` is passed. `lexicon show` resolves an exact node ID, qualified name, name, or path and rejects ambiguous selectors. `lexicon refs` reports direct incoming/outgoing relationships plus unresolved outgoing evidence; `lexicon calls` restricts that one-hop view to `calls`, `possible-calls`, and `calls-endpoint` without merging their semantics. When targeting `CURRENT` on an initialized repository, all four lookup commands automatically perform a pre-query incremental refresh (notifying registered consumers only when a new snapshot is published) unless `--no-refresh` is passed. Multi-hop traversal, reachability, and impact analysis remain Arcana-owned.
 
-## Private state repository
+## Private state layout
 
 ```text
 .lexicon/
@@ -98,7 +98,7 @@ lexicon calls SELECTOR [--repo PATH] [--snapshot ID] [--limit N] [--json] [--no-
     CURRENT
     LOCK
     PENDING              # transient crash-recovery record
-    mirror-stat-v1       # derived working-tree/mirror stat cache (racy-stat guarded)
+    source-state-v1      # racy-stat-guarded working-tree hash/stamp index
     interstack-proofs/   # snapshot-bound interstack no-op verification proofs
     lookup-index/        # snapshot-bound flat symbol lookup cache
     consumers/
@@ -109,12 +109,9 @@ lexicon calls SELECTOR [--repo PATH] [--snapshot ID] [--limit N] [--json] [--no-
         ab/cdef...
     snapshots/
         <snapshot-id>.json
-    repo/
-        .git/
-        source/
 ```
 
-The state commit is always amended and remains a parentless root commit, so only one commit is reachable. Reflogs are expired after replacement. The repository is an implementation detail used to answer one question: what source content changed since Lexicon last successfully published a snapshot?
+`source-state-v1` stores per-file `(size, mtime_ns, sha256)` stamps, the `pyproject.toml` semantic configuration fingerprint, and a deterministic `state_digest` (`sha256:...`) recorded in each snapshot manifest's `state_commit` field. It answers one question without duplicating repository files or spawning Git: what relevant source content changed since Lexicon last successfully published a snapshot? Legacy repositories initialized before `source-state-v1` may still hold `.lexicon/repo/` and upgrade cleanly on their next scan.
 
 Each snapshot manifest records the internal state commit, adapter and schema versions, configuration identity, source-content identity, and fact-object identity for every relevant file. Shared synthetic facts are stored in a separate language object. Objects and snapshot manifests are immutable; identical content reuses the existing object. New fact objects use Lexicon's deterministic binary v2 codec with compact SHA-256 identities, object-local node ordinals, a bounded external-reference table, and independently length-prefixed node, edge, and unresolved sections. Readers retain binary v1 and legacy JSON compatibility. JSONL is reconstructed only by `lexicon export`; snapshot consumers can skip unused binary sections and attributes.
 

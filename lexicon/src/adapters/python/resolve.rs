@@ -6,7 +6,7 @@ mod shapes;
 use super::facts::Facts;
 use bindings::BindingResolver;
 
-pub fn resolve(facts: &mut Facts) {
+pub fn resolve(facts: &mut Facts, workers: usize) {
     let started = crate::perf::start();
     bindings::resolve_imports(facts);
     if let Some(started) = started {
@@ -43,8 +43,11 @@ pub fn resolve(facts: &mut Facts) {
         );
     }
 
+    let shared_modules = bindings.shared_modules();
+    drop(bindings);
+
     let started = crate::perf::start();
-    calls::resolve_calls(facts);
+    calls::resolve_calls(facts, shared_modules, workers);
     if let Some(started) = started {
         crate::perf::emit(
             "python.call_resolution",

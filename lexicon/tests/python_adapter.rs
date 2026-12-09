@@ -785,6 +785,46 @@ fn python_parameter_nodes_are_file_owned_and_keep_shared_object_stable() {
     );
 }
 
+#[test]
+fn python_non_callable_attribute_call_emits_non_empty_unresolved_reason() {
+    let root = TestDirectory::new("python-non-callable-attr");
+    let repo = root.path.join("fixture");
+    write(&repo, "pkg/__init__.py", "");
+    write(&repo, "pkg/cfg.py", "HANDLER = None\n");
+    write(
+        &repo,
+        "pkg/caller.py",
+        "from pkg import cfg\n\ndef invoke():\n    return cfg.HANDLER()\n",
+    );
+
+    let analysis = analyze(&repo);
+    let unresolved = analysis
+        .records
+        .iter()
+        .filter_map(|record| match record {
+            FactRecord::Unresolved(item) if item.relation == "calls" => Some(item),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        !unresolved.is_empty(),
+        "expected unresolved call for non-callable module attribute"
+    );
+    for item in unresolved {
+        assert!(
+            !item.reason.is_empty(),
+            "unresolved call {} must never emit an empty reason",
+            item.expression
+        );
+    }
+    assert!(analysis.records.iter().any(|record| match record {
+        FactRecord::Unresolved(item) => {
+            item.expression.contains("cfg.HANDLER") && item.reason == "dynamic-target"
+        }
+        _ => false,
+    }));
+}
+
 fn analyze(repository: &Path) -> lexicon::Analysis {
     let adapter_root = repository.parent().unwrap().join("adapters");
     fs::create_dir_all(&adapter_root).unwrap();

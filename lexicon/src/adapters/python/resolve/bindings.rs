@@ -3,7 +3,8 @@ mod imports;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::super::facts::Facts;
 
@@ -13,15 +14,17 @@ type ReferenceKey = (String, Option<String>, Option<String>, Option<String>);
 type Resolution = (Option<String>, String);
 
 pub struct BindingResolver {
-    modules_by_suffix: BTreeMap<String, Vec<String>>,
-    module_resolution_cache: BTreeMap<(String, String), Option<String>>,
-    reference_cache: BTreeMap<ReferenceKey, Resolution>,
+    modules_by_suffix: Arc<HashMap<String, Vec<String>>>,
+    module_resolution_cache: HashMap<(String, String), Option<String>>,
+    reference_cache: HashMap<ReferenceKey, Resolution>,
 }
 
 impl BindingResolver {
     pub fn new(facts: &Facts) -> Self {
-        let mut modules_by_suffix: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for name in facts.modules.keys() {
+        let mut module_names = facts.modules.keys().cloned().collect::<Vec<_>>();
+        module_names.sort();
+        let mut modules_by_suffix: HashMap<String, Vec<String>> = HashMap::new();
+        for name in module_names {
             let parts = name.split('.').collect::<Vec<_>>();
             for index in 0..parts.len() {
                 let suffix = parts[index..].join(".");
@@ -31,11 +34,19 @@ impl BindingResolver {
                     .push(name.clone());
             }
         }
+        Self::from_shared(Arc::new(modules_by_suffix))
+    }
+
+    pub fn from_shared(modules_by_suffix: Arc<HashMap<String, Vec<String>>>) -> Self {
         Self {
             modules_by_suffix,
-            module_resolution_cache: BTreeMap::new(),
-            reference_cache: BTreeMap::new(),
+            module_resolution_cache: HashMap::new(),
+            reference_cache: HashMap::new(),
         }
+    }
+
+    pub fn shared_modules(&self) -> Arc<HashMap<String, Vec<String>>> {
+        Arc::clone(&self.modules_by_suffix)
     }
 
     pub fn resolve_reference(

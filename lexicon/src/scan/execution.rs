@@ -27,6 +27,20 @@ pub fn execution_plan(
     source_root: &Path,
     plan: &AnalysisPlan,
 ) -> Result<ExecutionPlan, std::io::Error> {
+    let (parallelism, worker_limit) = execution_limits();
+    execution_plan_with_limits(source_root, plan, parallelism, worker_limit)
+}
+
+pub(crate) fn execution_plan_from_counts(
+    plan: &AnalysisPlan,
+    file_count: usize,
+    bytes: u64,
+) -> ExecutionPlan {
+    let (parallelism, worker_limit) = execution_limits();
+    execution_plan_for_inventory(plan, file_count, bytes, parallelism, worker_limit)
+}
+
+fn execution_limits() -> (usize, Option<usize>) {
     let parallelism = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1);
@@ -34,7 +48,7 @@ pub fn execution_plan(
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0);
-    execution_plan_with_limits(source_root, plan, parallelism, worker_limit)
+    (parallelism, worker_limit)
 }
 
 pub fn execution_plan_with_limits(
@@ -43,34 +57,52 @@ pub fn execution_plan_with_limits(
     parallelism: usize,
     worker_limit: Option<usize>,
 ) -> Result<ExecutionPlan, std::io::Error> {
+    if !supports_partitioned_execution(&plan.language) {
+        return Ok(execution_plan_for_inventory(
+            plan,
+            0,
+            0,
+            parallelism,
+            worker_limit,
+        ));
+    }
+    let (paths, bytes) = analysis_inventory(source_root, plan)?;
+    Ok(execution_plan_for_inventory(
+        plan,
+        paths.len(),
+        bytes,
+        parallelism,
+        worker_limit,
+    ))
+}
+
+fn execution_plan_for_inventory(
+    plan: &AnalysisPlan,
+    file_count: usize,
+    bytes: u64,
+    parallelism: usize,
+    worker_limit: Option<usize>,
+) -> ExecutionPlan {
     let mut result = ExecutionPlan {
         language: plan.language.clone(),
-        source_files: 0,
-        source_bytes: 0,
+        source_files: file_count,
+        source_bytes: bytes,
         logical_shards: 1,
         active_workers: 1,
         merge_fan_in: 2,
         reserved_weight: 1,
     };
-    if !supports_partitioned_execution(&plan.language) {
-        return Ok(result);
+    if !supports_partitioned_execution(&plan.language) || file_count < 2 {
+        return result;
     }
 
-    let (paths, bytes) = analysis_inventory(source_root, plan)?;
-    result.source_files = paths.len();
-    result.source_bytes = bytes;
-    if paths.len() < 2 {
-        return Ok(result);
-    }
-
-    result.logical_shards = logical_shard_count(paths.len(), bytes);
+    result.logical_shards = logical_shard_count(file_count, bytes);
     let mut workers = parallelism.max(1);
     if let Some(limit) = worker_limit.filter(|limit| *limit < workers) {
         workers = limit;
     }
 
-    let enterprise =
-        paths.len() >= ENTERPRISE_FILE_THRESHOLD || bytes >= ENTERPRISE_BYTES_THRESHOLD;
+    let enterprise = file_count >= ENTERPRISE_FILE_THRESHOLD || bytes >= ENTERPRISE_BYTES_THRESHOLD;
     let worker_ceiling = if enterprise {
         result.logical_shards
     } else {
@@ -83,7 +115,7 @@ pub fn execution_plan_with_limits(
         value if value >= 8 => 4,
         _ => 2,
     };
-    Ok(result)
+    result
 }
 
 pub fn logical_shard_count(file_count: usize, source_bytes: u64) -> usize {
@@ -144,19 +176,37 @@ fn full_inventory(
     source_root: &Path,
     language: &str,
 ) -> Result<(Vec<String>, u64), std::io::Error> {
+    let root = if source_root.is_absolute() {
+        crate::config::clean_path(source_root)
+    } else {
+        crate::config::clean_path(&std::env::current_dir()?.join(source_root))
+    };
+    let policy = crate::repository::IgnorePolicy::load(&root)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
     let mut paths = Vec::new();
     let mut bytes = 0;
-    let mut stack = vec![source_root.to_path_buf()];
+    let mut stack = vec![root.clone()];
     while let Some(directory) = stack.pop() {
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
             let path = entry.path();
-            if entry.file_type()?.is_dir() {
+            let file_type = entry.file_type()?;
+            if file_type.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if file_type.is_dir() {
+                if policy.ignored_direct_child(&path, &name, true) {
+                    continue;
+                }
                 stack.push(path);
                 continue;
             }
+            if !file_type.is_file() || policy.ignored_direct_child(&path, &name, false) {
+                continue;
+            }
             let relative = path
-                .strip_prefix(source_root)
+                .strip_prefix(&root)
                 .expect("walked path must remain beneath source root");
             let normalized = relative.to_string_lossy().replace('\\', "/");
             if owns_source(language, &normalized) {

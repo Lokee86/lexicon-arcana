@@ -12,6 +12,19 @@ pub(crate) fn write_full_file_objects(
     sources: BTreeMap<&str, &[u8]>,
     groups: &RecordGroups<'_>,
 ) -> Result<Vec<FileEntry>, StorageError> {
+    let hashes = sources
+        .into_iter()
+        .map(|(path, source)| (path, crate::content_id(source)))
+        .collect::<BTreeMap<_, _>>();
+    write_full_file_objects_with_hashes(store, entry, hashes, groups)
+}
+
+pub(crate) fn write_full_file_objects_with_hashes(
+    store: &Store,
+    entry: &LanguageEntry,
+    sources: BTreeMap<&str, String>,
+    groups: &RecordGroups<'_>,
+) -> Result<Vec<FileEntry>, StorageError> {
     let job_count = sources.len();
     if job_count == 0 {
         return Ok(Vec::new());
@@ -26,21 +39,21 @@ pub(crate) fn write_full_file_objects(
     let jobs = sources
         .into_iter()
         .enumerate()
-        .map(|(index, (path, source))| {
+        .map(|(index, (path, content_id))| {
             let records = groups
                 .owned
                 .get(path)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            (index, path, source, records)
+            (index, path, content_id, records)
         })
         .collect::<Vec<_>>();
 
     if workers < 2 {
         return jobs
             .into_iter()
-            .map(|(_, path, source, records)| {
-                store.write_language_file_object(entry, path, source, records)
+            .map(|(_, path, content_id, records)| {
+                store.write_language_file_object_with_hash(entry, path, content_id, records)
             })
             .collect();
     }
@@ -57,9 +70,10 @@ pub(crate) fn write_full_file_objects(
                 scope.spawn(move || {
                     bucket
                         .into_iter()
-                        .map(|(index, path, source, records)| {
-                            let result =
-                                store.write_language_file_object(entry, path, source, records);
+                        .map(|(index, path, content_id, records)| {
+                            let result = store.write_language_file_object_with_hash(
+                                entry, path, content_id, records,
+                            );
                             (index, result)
                         })
                         .collect::<Vec<_>>()
