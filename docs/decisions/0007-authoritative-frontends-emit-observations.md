@@ -8,11 +8,13 @@ Define the durable boundary between language-authoritative compiler frontends an
 
 ## Overview
 
-Records the decision that language-native frontends emit semantic observations for Lexicon to normalize.
+Language-specific frontend observations remain separate from Rust-owned fact identity, certainty, and materialization policy.
 
 ## Status
 
 Accepted.
+
+Scope clarification (2026-10-03): this decision governs observation/materialization ownership when an authoritative frontend is used; it does not mandate a compiler for every adapter. The [revised frontend plan](../planning/authoritative-frontend-re-port.md) documents the Tree-sitter paths for C/C++ and Rust. Other proposals remain independently gated.
 
 ## Context
 
@@ -260,7 +262,7 @@ The boundary is considered correctly implemented when:
 - Rust owns canonical identity and final relationship/unresolved decisions;
 - the Go semantic oracle and deterministic-output tests still pass after adjudicating any old-adapter mistakes;
 - no universal AST/compiler-observation framework is introduced;
-- the second implementation, Clang-backed C/C++, can use the execution seam without adopting Go-specific semantic types.
+- the next independently accepted frontend integration, currently planned as CPython restoration, can use the execution seam without adopting Go-specific semantic types.
 
 ## Related docs
 

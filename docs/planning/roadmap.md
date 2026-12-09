@@ -24,7 +24,7 @@ Grimoire retirement is complete. Active build/test/install/release targets Lexic
 
 ## Planned behavior
 
-The product family should ship and operate as deterministic analysis libraries with direct consumer boundaries, preserved benchmark evidence, and no hidden dependency on retired Grimoire code or state. Arcana is already Rust-native. Lexicon's next major implementation phase is a parity-first Go-to-Rust translation whose primary consumer is Warlock through a typed in-process library API. Standalone executables remain useful distribution adapters, but they are no longer the first-class integration target.
+The product family should ship and operate as deterministic analysis libraries with direct consumer boundaries, preserved benchmark evidence, and no hidden dependency on retired Grimoire code or state. Arcana is already Rust-native. Lexicon's Rust library and separate thin CLI are implemented, and the Go-language adapter migration through Phase 19 is complete. Remaining migration work is language-specific parity/calibration and performance acceptance; see [Rust migration](../../lexicon/docs/RUST_MIGRATION.md). Broader Warlock capability hosting is deferred by Warlock's roadmap and is not a completion prerequisite for independent Lexicon work. Standalone executables remain useful distribution adapters, but they are no longer the first-class integration target.
 
 ## Implementation sequence
 
@@ -34,26 +34,27 @@ The product family should ship and operate as deterministic analysis libraries w
 4. **Complete:** rename the canonical repository identity to `Lokee86/lexicon-arcana`.
 5. **Complete — Lexicon durable-store compaction:** binary v2 preserves the full semantic fact set while reducing the current Hermes fact-object corpus from **220,393,540 bytes to 125,836,351 bytes (42.9%)**.
 6. **Complete — Python adapter memory:** compact Python semantic-analysis ownership and durable in-memory records while preserving emitted-fact and snapshot semantics.
-7. **Lexicon Rust migration:** translate the Go implementation into a Rust library while preserving semantic facts, adapter behavior, immutable snapshot/publication contracts, compatibility fixtures, and measured performance/storage expectations. Integrate the library directly into Warlock before treating a replacement CLI as a completion criterion. Keep the Rust CLI in a separate thin binary crate that depends on the library rather than placing application mechanics in the library crate.
-8. **Arcana in-process integration:** expose and stabilize the typed Rust library surface Warlock needs so normal graph operations do not require spawning the Arcana executable or reconstructing `arcana.query.v1` inside the desktop process. Preserve the protocol for standalone/external consumers.
+7. **Lexicon Rust migration — remaining acceptance:** preserve the implemented Rust library, separate thin CLI, and completed native Go adapter. Finish remaining language parity/calibration and measured performance acceptance without restarting completed migration slices. Keep the documented optimized Go operator-runtime recommendation until the replacement satisfies its acceptance gates.
+8. **Arcana consumer boundaries:** maintain the implemented verified snapshot/query library surface used by Warlock graph rendering and inspection. Preserve `arcana.query.v1` for standalone/external consumers. Broader capability hosting requires a separately resumed consumer milestone.
 9. Continue judged repository-analysis experiments on larger and more varied corpora.
 
 ## Near-term priorities
 
 - Keep active build, release, CI, policy, and documentation surfaces free of dependencies on retired Grimoire runtime/state.
-- Make direct Rust library integration the preferred Warlock boundary: Arcana exposes its existing Rust core directly, and Lexicon is translated to Rust parity-first before a replacement CLI becomes a priority.
+- Preserve implemented Rust library/CLI ownership and direct Arcana consumer APIs. Prioritize remaining semantic and performance acceptance independently of deferred Warlock capability hosting.
 - Preserve the clean distinction between the installed production skill and frozen benchmark prompt experiments.
 - Add stable machine-readable diagnostics/exit classes where current component behavior remains pre-release.
 - Expand judged corpora across languages, repository sizes, and task classes.
 
 ## Lexicon work
 
-- Execute the [Authoritative Frontend Re-port](authoritative-frontend-re-port.md): move language parsing/compiler semantics onto authoritative frontends, preserve Lexicon's normalized semantic/fact ownership, and explicitly pursue compiler-native wall-time/RSS advantages alongside semantic correctness.
+- Follow the revised [Authoritative Frontend Re-port](authoritative-frontend-re-port.md): the mandatory C/C++ Clang cutover is cancelled and production retains Tree-sitter. Preserve existing native frontends, distinguish restoration from new compiler migrations, and require measured semantic value and wall-time/RSS acceptance independently for each proposal.
+- **Next frontend priority — Python:** restore the pre-port CPython `ast` frontend behind the Rust adapter. Gate production cutover on categorized semantic parity and matched cold/unchanged/one-file-edit wall-time and RSS measurements; diagnose resolver, materialization, interstack and publication overhead separately. RustPython remains current until acceptance. See Phase 6 of the [frontend plan](authoritative-frontend-re-port.md).
 - Continue semantic-fact coverage where judged consumers need richer language semantics.
 - Improve adapter correctness and unresolved-evidence quality before adding speculative cross-language inference.
 - Measure initialization and incremental scan cost on substantially larger repositories.
 - Compact the durable CAS representation before considering semantic-fact pruning.
-- Keep Python semantic-analysis memory bounded around compact retained state; the current Hermes benchmark is 3.612 GiB peak RSS at full semantic coverage.
+- Keep Python semantic-analysis memory bounded around compact retained state; the historical optimized pre-port Hermes benchmark was 3.612 GiB peak RSS at full semantic coverage; this is not a current Rust performance claim.
 - Keep immutable publication and bounded external-consumer behavior as hard contracts.
 - **Complete — Rust CLI + direct lookup:** the separate `lexicon-cli` crate preserves the operational command surface and now exposes bounded semantic discovery without requiring Arcana: `find` for symbols/facts, `show` for a node, `refs` for direct references, and `calls` for direct call relationships. Graph traversal/reachability/impact analysis remains Arcana-owned.
 
@@ -195,7 +196,7 @@ Grimoire retirement is complete:
 
 ## Open decisions
 
-The Warlock integration direction is now decided: direct Rust library integration is the preferred local boundary, with protocol/CLI surfaces retained for standalone and external consumers. Remaining open decisions are the exact Lexicon Rust crate/API shape, migration packaging, and which larger-repository tasks justify additional Lexicon/Arcana capabilities.
+Direct Rust library APIs remain the preferred local consumer boundary, with protocol/CLI surfaces retained for standalone and external consumers. The Lexicon library and separate CLI crate already exist; remaining decisions concern supported API stability, release/migration packaging, measured operator-runtime acceptance, and which larger-repository tasks justify additional capabilities. Existing Arcana graph rendering/inspection integration does not reopen deferred general Warlock capability hosting.
 
 ## Related docs
 
