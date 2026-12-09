@@ -33,8 +33,18 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-go@v6
         with:
-          go-version-file: source/lexicon/adapters/go-semantic/go.mod
+          go-version: "1.26"
           cache: true
+          cache-dependency-path: source/lexicon/adapters/go-semantic/go.sum
+      - name: Install Pitlord
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pitlord-bin"
+          GOBIN="$RUNNER_TEMP/pitlord-bin" go install github.com/Lokee86/pitlord/cmd/pitlord@v0.1.2
+          echo "$RUNNER_TEMP/pitlord-bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
       - uses: actions/setup-node@v6
         with:
           node-version: "22"

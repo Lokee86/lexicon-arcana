@@ -156,7 +156,7 @@ Archives use sorted entries and fixed timestamps for deterministic packaging. Lo
 
 ## GitHub release workflow
 
-`.github/workflows/release.yml` builds Windows x86_64 and Linux x86_64 combined bundles on version tags or manual dispatch (default `0.2.0`). It checks out only this repository, sets up Go strictly for `lexicon/adapters/go-semantic/`, runs the same root release workflow (building native Rust `lexicon` + `arcana` plus external `go-semantic`, `csharp`, and `typescript` adapter runtimes), and uploads `lexicon-arcana-bundle-*` artifacts.
+`.github/workflows/release.yml` builds Windows x86_64 and Linux x86_64 combined bundles on version tags or manual dispatch (default `0.2.0`). It checks out only this repository, installs Go 1.26 (for Pitlord and `lexicon/adapters/go-semantic/`), .NET 8 SDK (for `lexicon/adapters/csharp/`), Node 22 (for `lexicon/adapters/typescript/`), and Rust, runs the same root release workflow (building native Rust `lexicon` + `arcana` plus external `go-semantic`, `csharp`, and `typescript` adapter runtimes), and uploads `lexicon-arcana-bundle-*` artifacts.
 
 GitHub releases are titled `Lexicon + Arcana <version>`.
 
