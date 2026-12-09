@@ -32,7 +32,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "arcana"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "atomicwrites",
  "fs2",
@@ -501,7 +501,7 @@ checksum = "507460a910eb7b32ee961886ff48539633b788a36b65692b95f225b844c82553"
 
 [[package]]
 name = "lexicon"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "atomicwrites",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "lexicon-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ctrlc",
  "humantime",
@@ -783,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "pitlord-arcana"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arcana",
  "pitlord-core",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "pitlord-calibrate"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pitlord-core",
  "pitlord-scan",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "pitlord-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pitlord-arcana",
  "pitlord-calibrate",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "pitlord-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -828,7 +828,7 @@ dependencies = [
 
 [[package]]
 name = "pitlord-docguard"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pitlord-core",
  "serde",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "pitlord-policy"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pitlord-arcana",
  "pitlord-core",
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "pitlord-report"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pitlord-core",
  "pitlord-docguard",
@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "pitlord-scan"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pitlord-core",
  "rustc-hash",
