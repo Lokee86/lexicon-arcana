@@ -61,7 +61,7 @@ jobs:
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
       - name: Build and package release
         working-directory: source
-        run: python scripts/workflow.py release --version "${{ steps.release.outputs.version }}" --output "dist-${{ matrix.target }}"
+        run: python scripts/workflow.py release --version "${{ steps.release.outputs.version }}" --output "dist-${{ matrix.target }}" --jobs 4
       - uses: actions/upload-artifact@v6
         with:
           name: lexicon-arcana-${{ matrix.target }}

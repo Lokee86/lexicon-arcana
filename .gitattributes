@@ -1,0 +1,3 @@
+# Preserve exact LF bytes for frozen content-hashed test and evaluation fixtures across platforms.
+lexicon/testdata/** text eol=lf
+lexicon/evaluation/** text eol=lf
