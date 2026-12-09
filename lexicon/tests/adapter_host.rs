@@ -247,7 +247,7 @@ fn host_rejects_missing_and_unsupported_contracts() {
     let mut host = AdapterHost::new(root.path.join("adapters"));
 
     let request = AdapterRequest {
-        language: "csharp".into(),
+        language: "unknown-language".into(),
         repository: root.path.join("repo"),
         ..Default::default()
     };
@@ -258,7 +258,7 @@ fn host_rejects_missing_and_unsupported_contracts() {
             .contains("no adapter registered")
     );
 
-    host.register("csharp", Arc::new(FutureAdapter));
+    host.register("unknown-language", Arc::new(FutureAdapter));
     assert!(
         host.analyze(&request)
             .unwrap_err()
@@ -294,7 +294,8 @@ fn fingerprint_tracks_registered_native_implementation_and_rejects_missing_adapt
     assert_ne!(first, second);
     assert!(host.fingerprint("go").unwrap().starts_with("sha256:"));
     assert!(host.fingerprint("java").unwrap().starts_with("sha256:"));
-    assert!(host.fingerprint("csharp").is_err());
+    assert!(host.fingerprint("csharp").unwrap().starts_with("sha256:"));
+    assert!(host.fingerprint("unknown-language").is_err());
 }
 
 fn write(root: &std::path::Path, relative: &str, content: &str) {

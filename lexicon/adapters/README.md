@@ -100,7 +100,7 @@ Cross-language record meaning belongs in `spec/`. Shared scan/storage orchestrat
 | C/C++ | `src/adapters/c_family/` | `tests/c_family_adapter.rs` |
 | Go | `src/adapters/go/` + `adapters/go-semantic/` | helper Go tests plus native Rust Go-adapter tests |
 | GDScript | `src/adapters/gdscript/` | `tests/gdscript_adapter.rs` |
-| C# | `adapters/csharp/` | `adapters/csharp/tests/` |
+| C# | `src/adapters/csharp/` + `adapters/csharp/` | `tests/csharp_adapter.rs` + `adapters/csharp/tests/` |
 | Java | `src/adapters/java/` | `tests/java_adapter.rs` (`testdata/java/`) |
 | Kotlin | `src/adapters/kotlin/` | `tests/kotlin_adapter.rs` (`testdata/kotlin/`) |
 | Generic fallback | `src/adapters/generic/` | `tests/generic_adapter.rs` |

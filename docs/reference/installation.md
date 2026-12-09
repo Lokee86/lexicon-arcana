@@ -8,13 +8,11 @@ Define installation and source-build behavior for the active Lexicon + Arcana pr
 
 ## Overview
 
-Both **Lexicon** (`lexicon-cli` + `lexicon`) and **Arcana** (`arcana`) build and run as native Rust binaries from a single Cargo toolchain. Grimoire itself is retired and is not required at runtime.
-
-For legacy C# repositories not yet registered in the Rust adapter host, the historical Go reference remains pinned at `758af9daf6e71fc0a7ebb837875efe366f6403fd`.
+Both **Lexicon** (`lexicon-cli` + `lexicon`) and **Arcana** (`arcana`) build and run as native Rust binaries from a single Cargo toolchain, covering every supported language (with packaged external runtimes for `go-semantic`, Roslyn `csharp`, and `typescript`). Grimoire itself is retired and is not required at runtime.
 
 ## Prerequisites
 
-Building Lexicon and Arcana from source requires Rust 1.90 or newer (plus any language-native runtimes needed by external frontend helpers, such as Go for `lexicon-go-semantic` and Node.js 22 for the TypeScript adapter).
+Building Lexicon and Arcana from source requires Rust 1.90 or newer (plus any language-native runtimes needed to build external frontend helpers: Go 1.26 for `lexicon-go-semantic`, .NET 8 SDK for self-contained `lexicon-csharp`, and Node.js 22 for the TypeScript adapter).
 
 ## Recommended installation
 
@@ -90,8 +88,6 @@ Or via the combined workflow:
 ```bash
 python scripts/workflow.py build --version 0.2.0-dev
 ```
-
-For historical Go-runtime C# parity only (before C# is migrated to Rust), check out `758af9daf6e71fc0a7ebb837875efe366f6403fd` and build `./cmd/lexicon` with Go.
 
 ## Agent integration
 

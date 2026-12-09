@@ -131,6 +131,13 @@ fn inspect_languages(
                 }
                 continue;
             }
+            if language == "csharp" {
+                match crate::adapters::csharp::verify_runtime_helper(root) {
+                    Ok(()) => report.pass("runtime helper: csharp"),
+                    Err(error) => report.fail("runtime helper: csharp", error),
+                }
+                continue;
+            }
             if language == "typescript" {
                 match crate::adapters::typescript::verify_runtime_helper(root) {
                     Ok(()) => report.pass("runtime helper: typescript"),

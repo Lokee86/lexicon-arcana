@@ -1,0 +1,53 @@
+pub(super) fn implementation_fingerprint(version: &str) -> String {
+    super::super::fingerprint::source_fingerprint(
+        version,
+        &[
+            ("bridge/mod.rs", include_bytes!("mod.rs")),
+            ("bridge/fingerprint.rs", include_bytes!("fingerprint.rs")),
+            (
+                "adapter/Lexicon.CSharp.csproj",
+                include_bytes!("../../../adapters/csharp/Lexicon.CSharp.csproj"),
+            ),
+            (
+                "adapter/Analysis.cs",
+                include_bytes!("../../../adapters/csharp/Analysis.cs"),
+            ),
+            (
+                "adapter/AnalysisDataflow.cs",
+                include_bytes!("../../../adapters/csharp/AnalysisDataflow.cs"),
+            ),
+            (
+                "adapter/AnalysisRelations.cs",
+                include_bytes!("../../../adapters/csharp/AnalysisRelations.cs"),
+            ),
+            (
+                "adapter/AnalysisSymbols.cs",
+                include_bytes!("../../../adapters/csharp/AnalysisSymbols.cs"),
+            ),
+            (
+                "adapter/Contract.cs",
+                include_bytes!("../../../adapters/csharp/Contract.cs"),
+            ),
+            (
+                "adapter/Discovery.cs",
+                include_bytes!("../../../adapters/csharp/Discovery.cs"),
+            ),
+            (
+                "adapter/Facts.cs",
+                include_bytes!("../../../adapters/csharp/Facts.cs"),
+            ),
+            (
+                "adapter/MsBuildDiscovery.cs",
+                include_bytes!("../../../adapters/csharp/MsBuildDiscovery.cs"),
+            ),
+            (
+                "adapter/Program.cs",
+                include_bytes!("../../../adapters/csharp/Program.cs"),
+            ),
+            (
+                "adapter/ProjectFiles.cs",
+                include_bytes!("../../../adapters/csharp/ProjectFiles.cs"),
+            ),
+        ],
+    )
+}

@@ -97,14 +97,30 @@ fn doctor_reports_missing_typescript_runtime_entrypoint() {
 }
 
 #[test]
+fn doctor_reports_missing_csharp_runtime_executable() {
+    let fixture = DoctorFixture::new("doctor-csharp-helper-missing", &["csharp"]);
+
+    let report = doctor(&fixture.repository).unwrap();
+    assert!(failed(&report, "runtime helper: csharp"));
+    let error = report
+        .checks
+        .iter()
+        .find(|check| check.label == "runtime helper: csharp")
+        .and_then(|check| check.error.as_deref())
+        .unwrap();
+    assert!(error.contains("C# adapter executable not found"), "{error}");
+    assert!(error.contains("LEXICON_CSHARP_ADAPTER"), "{error}");
+}
+
+#[test]
 fn doctor_checks_adapter_directories_without_runtime_requirements() {
-    let fixture = DoctorFixture::new("doctor-native-adapters", &["java", "kotlin", "csharp"]);
-    for language in ["java", "kotlin", "csharp"] {
+    let fixture = DoctorFixture::new("doctor-native-adapters", &["java", "kotlin"]);
+    for language in ["java", "kotlin"] {
         fixture.create_adapter_directory(language);
     }
 
     let report = doctor(&fixture.repository).unwrap();
-    for language in ["java", "kotlin", "csharp"] {
+    for language in ["java", "kotlin"] {
         assert!(passed(&report, &format!("adapter directory: {language}")));
         assert!(!has_label(
             &report,

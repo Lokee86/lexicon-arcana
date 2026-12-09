@@ -128,8 +128,8 @@ Migration history and remaining external adapter boundaries are recorded in [Rus
 | Immutable objects, snapshots, export, GC | `lexicon/src/storage/` | storage/publication/recovery/export/GC tests |
 | Consumers | `lexicon/src/consumer/`, `lexicon-cli/src/commands_consumer.rs` | consumer execution and CLI tests |
 | Semantic lookup | `lexicon/src/lookup/`, `lexicon-cli/src/commands_lookup.rs` | lookup tests |
-| Native language adapters | `lexicon/src/adapters/` | adapter-specific Rust parity tests |
-| Legacy/parity adapter sources | `lexicon/adapters/` | existing adapter oracle suites during migration |
+| Language adapters & bridges | `lexicon/src/adapters/` (including Rust bridges for `go-semantic`, Roslyn `csharp`, and `typescript`) | adapter-specific Rust and integration tests |
+| External runtimes & parity suites | `lexicon/adapters/` | external helper and parity suites |
 | Versioned contracts | `lexicon/spec/` | contract/golden compatibility tests |
 
 ## Related docs

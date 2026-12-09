@@ -1,5 +1,6 @@
 pub mod c_family;
 mod contract;
+pub mod csharp;
 mod error;
 mod fingerprint;
 mod frontend;
