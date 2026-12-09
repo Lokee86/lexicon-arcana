@@ -1,9 +1,10 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use pitlord_core::path::posix_dir;
 use pitlord_core::{
     Disposition, Evidence, Finding, Graph, Node, PitlordError, Scope, Severity, finding_id,
 };
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::normalized_unit_path;
@@ -71,9 +72,9 @@ pub fn detect_cross_file_intermediary_bypass(graph: &Graph, _scope_path: &str) -
 
 fn semantic_dependency_regions(
     graph: &Graph,
-    file_paths: &HashSet<String>,
-) -> HashMap<String, DependencyRegion> {
-    let mut regions = HashMap::new();
+    file_paths: &FxHashSet<String>,
+) -> FxHashMap<String, DependencyRegion> {
+    let mut regions = FxHashMap::default();
     let mut containers: Vec<&Node> = graph
         .sources
         .iter()
@@ -92,8 +93,8 @@ fn semantic_dependency_regions(
 fn assign_container_regions(
     graph: &Graph,
     containers: &[&Node],
-    file_paths: &HashSet<String>,
-    regions: &mut HashMap<String, DependencyRegion>,
+    file_paths: &FxHashSet<String>,
+    regions: &mut FxHashMap<String, DependencyRegion>,
     kind: &str,
     require_multi_file: bool,
 ) {
@@ -118,7 +119,7 @@ fn assign_container_regions(
 fn container_production_files(
     graph: &Graph,
     container: &Node,
-    file_paths: &HashSet<String>,
+    file_paths: &FxHashSet<String>,
 ) -> Vec<String> {
     let Some(relationships) = graph.outgoing.get(&container.node_id) else {
         return Vec::new();
@@ -158,7 +159,7 @@ fn semantic_region_label(container: &Node, members: &[String]) -> String {
 
 fn dependency_region_for_file(
     file: &str,
-    semantic: &HashMap<String, DependencyRegion>,
+    semantic: &FxHashMap<String, DependencyRegion>,
 ) -> DependencyRegion {
     if let Some(region) = semantic.get(file) {
         return region.clone();
@@ -173,7 +174,7 @@ fn dependency_region_for_file(
 fn same_dependency_region(
     left: &str,
     right: &str,
-    regions: &HashMap<String, DependencyRegion>,
+    regions: &FxHashMap<String, DependencyRegion>,
 ) -> bool {
     dependency_region_for_file(left, regions).id == dependency_region_for_file(right, regions).id
 }
@@ -196,7 +197,7 @@ fn target_caller_file_count(graph: &SymbolCallGraph, target: &Node) -> usize {
     let Some(callers) = graph.incoming.get(&target.node_id) else {
         return 0;
     };
-    let mut files = HashSet::new();
+    let mut files = FxHashSet::default();
     for &source_id in callers {
         files.insert(normalized_unit_path(&graph.nodes[&source_id].path));
     }
@@ -231,7 +232,7 @@ fn named_same_file_intermediary_peer(
 fn cross_file_intermediary_bypass_candidates(
     graph: &SymbolCallGraph,
     wrappers: &[SymbolWrapper],
-    regions: &HashMap<String, DependencyRegion>,
+    regions: &FxHashMap<String, DependencyRegion>,
 ) -> Vec<CrossFileIntermediaryBypassCandidate> {
     let mut candidates = Vec::new();
     for wrapper in wrappers {
@@ -247,7 +248,7 @@ fn cross_file_intermediary_bypass_candidates(
         let incoming = graph
             .incoming
             .get(&wrapper.intermediary.node_id)
-            .map_or(0, BTreeSet::len);
+            .map_or(0, FxHashSet::len);
         if incoming < MINIMUM_ESTABLISHED_INTERMEDIARY_CALLERS {
             continue;
         }

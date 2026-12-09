@@ -56,6 +56,10 @@ pub struct Graph {
 pub struct LoadOptions {
     pub source_prefixes: Vec<String>,
     pub outgoing_prefixes: Vec<String>,
+    /// Optional relation filter: when non-empty, only relationships matching one of these
+    /// relation names are materialized into `Graph.outgoing` (while `Graph.relationships`
+    /// still counts all outgoing edges for report summary parity).
+    pub relation_filter: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -128,6 +132,7 @@ pub trait GraphSource {
             &LoadOptions {
                 source_prefixes: path_prefixes.to_vec(),
                 outgoing_prefixes: path_prefixes.to_vec(),
+                relation_filter: Vec::new(),
             },
         )
     }
@@ -147,6 +152,15 @@ pub trait GraphSource {
         snapshot: &Path,
         options: &InspectOptions,
     ) -> Result<ArchitectureSummary, PitlordError>;
+
+    /// Optional fast file-content digest map (`normalized path -> content_id`) for change-aware
+    /// snapshot diff scoping (P9). Returns `None` when unsupported by a mock/source.
+    fn load_file_digests(
+        &self,
+        _snapshot: &Path,
+    ) -> Result<Option<BTreeMap<String, u64>>, PitlordError> {
+        Ok(None)
+    }
 }
 
 /// Canonical Go `loadSourceNodes` ordering: `(Path, Name, NodeID)` ASC.

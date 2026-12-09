@@ -787,6 +787,7 @@ version = "0.2.0"
 dependencies = [
  "arcana",
  "pitlord-core",
+ "rustc-hash",
  "serde",
  "serde_json",
 ]
@@ -862,6 +863,7 @@ name = "pitlord-scan"
 version = "0.2.0"
 dependencies = [
  "pitlord-core",
+ "rustc-hash",
  "serde",
  "serde_json",
  "sha2",

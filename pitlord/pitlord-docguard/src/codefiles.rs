@@ -30,6 +30,7 @@ pub fn load_code_files(
             &LoadOptions {
                 source_prefixes: vec![".".to_owned()],
                 outgoing_prefixes: Vec::new(),
+                relation_filter: Vec::new(),
             },
         )
         .map_err(|err| PitlordError::arcana(format!("load Arcana code files: {err}")))?;

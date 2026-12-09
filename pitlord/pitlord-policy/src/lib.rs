@@ -23,8 +23,8 @@ pub use analysis::{analyze_areas, area_paths};
 pub use baseline::{BASELINE_VERSION, BaselineDocument, BaselineEntry};
 pub use checker::{CheckRequest, CheckResult};
 pub use evaluate::{
-    build_summary, compare_expectation, evaluate, relationship_source_prefixes, requires_graph,
-    requires_repository, source_prefixes,
+    build_summary, compare_expectation, evaluate, relationship_source_prefixes, required_relations,
+    requires_graph, requires_repository, source_prefixes,
 };
 pub use homunculus::from_homunculus;
 pub use load::{load, write};
@@ -37,4 +37,7 @@ pub use model::{
     VERSION,
 };
 pub use schema::{BASELINE_SCHEMA_V1_BYTES, POLICY_SCHEMA_V1_BYTES, schema_bytes};
-pub use snapshotdiff::{DIFF_SCHEMA_V1, DiffFinding, DiffResult, DiffSummary};
+pub use snapshotdiff::{
+    DIFF_SCHEMA_V1, DiffFinding, DiffResult, DiffSummary, changed_files_between,
+    plan_scoped_document,
+};

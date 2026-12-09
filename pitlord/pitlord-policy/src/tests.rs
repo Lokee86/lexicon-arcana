@@ -863,3 +863,555 @@ fn baseline_fingerprint_stability_and_apply_and_snapshotdiff() {
     assert_eq!(regrouped.len(), 1);
     assert_eq!(regrouped[0].rule_id, "rule-2");
 }
+
+#[test]
+fn required_relations_collects_sorted_deduped_and_passes_to_loader() {
+    let doc = Document {
+        version: VERSION,
+        areas: vec![
+            Area {
+                id: "api".to_owned(),
+                paths: vec!["api".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "core".to_owned(),
+                paths: vec!["core".to_owned()],
+                ..Area::default()
+            },
+        ],
+        rules: vec![
+            Rule {
+                id: "dep-1".to_owned(),
+                rule_type: RULE_FORBID_DEPENDENCY.to_owned(),
+                from_areas: vec!["api".to_owned()],
+                to_areas: vec!["core".to_owned()],
+                relations: vec!["references".to_owned(), "calls".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "cyc-1".to_owned(),
+                rule_type: RULE_FORBID_AREA_CYCLES.to_owned(),
+                areas: vec!["api".to_owned(), "core".to_owned()],
+                relations: vec!["imports".to_owned(), "calls".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "own-1".to_owned(),
+                rule_type: RULE_REQUIRE_OWNERSHIP.to_owned(),
+                scope_paths: vec!["api".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "fs-1".to_owned(),
+                rule_type: RULE_FORBID_PATH.to_owned(),
+                path: "secret.txt".to_owned(),
+                ..Rule::default()
+            },
+        ],
+        ..Document::default()
+    };
+
+    assert_eq!(
+        crate::evaluate::required_relations(&doc),
+        vec!["calls", "imports", "references"]
+    );
+
+    let ownership_only = Document {
+        version: VERSION,
+        areas: doc.areas.clone(),
+        rules: vec![doc.rules[2].clone()],
+        ..Document::default()
+    };
+    assert!(crate::evaluate::required_relations(&ownership_only).is_empty());
+
+    struct RecordingSource {
+        seen_options: std::sync::Mutex<Option<LoadOptions>>,
+    }
+    impl GraphSource for RecordingSource {
+        fn load_graph_with_options(
+            &self,
+            _snapshot: &Path,
+            options: &LoadOptions,
+        ) -> Result<Graph, PitlordError> {
+            *self.seen_options.lock().unwrap() = Some(options.clone());
+            Ok(Graph::default())
+        }
+        fn resolve_qualified(&self, _: &Path, _: &str) -> Result<Vec<Node>, PitlordError> {
+            Ok(Vec::new())
+        }
+        fn has_qualified_relationship(
+            &self,
+            _: &Path,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<bool, PitlordError> {
+            Ok(false)
+        }
+        fn inspect_architecture(
+            &self,
+            _: &Path,
+            _: &InspectOptions,
+        ) -> Result<ArchitectureSummary, PitlordError> {
+            Ok(ArchitectureSummary::default())
+        }
+    }
+
+    let source = RecordingSource {
+        seen_options: std::sync::Mutex::new(None),
+    };
+    crate::checker::evaluate(doc, "policy.json", Path::new("."), Path::new("snap.db"), &source)
+        .expect("checker evaluate");
+    let captured = source.seen_options.lock().unwrap().clone().unwrap();
+    assert_eq!(
+        captured.relation_filter,
+        vec!["calls", "imports", "references"]
+    );
+}
+
+#[test]
+fn changed_files_and_plan_scoped_document_unit() {
+    let mut before = BTreeMap::new();
+    before.insert("./api\\handler.rs".to_owned(), 10);
+    before.insert("core/lib.rs".to_owned(), 20);
+    before.insert("ui/removed.rs".to_owned(), 30);
+    before.insert("docs/readme.md".to_owned(), 40);
+
+    let mut after = BTreeMap::new();
+    after.insert("api/handler.rs".to_owned(), 10); // unchanged after normalization
+    after.insert("core/lib.rs".to_owned(), 21); // modified
+    after.insert("docs/readme.md".to_owned(), 40); // unchanged
+    after.insert("./billing\\invoice.rs".to_owned(), 50); // added
+
+    assert_eq!(
+        crate::snapshotdiff::changed_files_between(&before, &before),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        crate::snapshotdiff::changed_files_between(&before, &after),
+        vec!["billing/invoice.rs", "core/lib.rs", "ui/removed.rs"]
+    );
+
+    let mut doc = Document {
+        version: VERSION,
+        areas: vec![
+            Area {
+                id: "api".to_owned(),
+                paths: vec!["api".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "core".to_owned(),
+                paths: vec!["core".to_owned()],
+                exclude_paths: vec!["core/generated".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "ui".to_owned(),
+                paths: vec!["ui".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "billing".to_owned(),
+                paths: vec!["billing".to_owned()],
+                ..Area::default()
+            },
+        ],
+        rules: vec![
+            Rule {
+                id: "dep-api-core".to_owned(),
+                rule_type: RULE_FORBID_DEPENDENCY.to_owned(),
+                from_areas: vec!["api".to_owned()],
+                to_areas: vec!["core".to_owned()],
+                relations: vec!["calls".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "dep-ui-billing".to_owned(),
+                rule_type: RULE_FORBID_DEPENDENCY.to_owned(),
+                from_paths: vec!["ui".to_owned()],
+                to_paths: vec!["billing".to_owned()],
+                to_exclude_paths: vec!["billing/tests".to_owned()],
+                relations: vec!["imports".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "own-billing".to_owned(),
+                rule_type: RULE_REQUIRE_OWNERSHIP.to_owned(),
+                scope_paths: vec!["billing".to_owned()],
+                scope_exclude_paths: vec!["billing/tests".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "cyc-api-ui".to_owned(),
+                rule_type: RULE_FORBID_AREA_CYCLES.to_owned(),
+                areas: vec!["api".to_owned(), "ui".to_owned()],
+                relations: vec!["calls".to_owned()],
+                ..Rule::default()
+            },
+        ],
+        ..Document::default()
+    };
+    doc.normalize_and_validate().expect("valid doc");
+
+    // Empty changes -> None
+    assert!(crate::snapshotdiff::plan_scoped_document(&doc, &[]).is_none());
+
+    // Excluded path change -> None
+    assert!(
+        crate::snapshotdiff::plan_scoped_document(
+            &doc,
+            &["core/generated/gen.rs".to_owned(), "billing/tests/t.rs".to_owned()]
+        )
+        .is_none()
+    );
+
+    // Target area change (`core/lib.rs`) keeps `dep-api-core` only
+    let scoped_core =
+        crate::snapshotdiff::plan_scoped_document(&doc, &["core/lib.rs".to_owned()]).unwrap();
+    let ids: Vec<&str> = scoped_core.rules.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, vec!["dep-api-core"]);
+
+    // `ui/view.rs` keeps `dep-ui-billing` and `cyc-api-ui`
+    let scoped_ui =
+        crate::snapshotdiff::plan_scoped_document(&doc, &["ui/view.rs".to_owned()]).unwrap();
+    let ids: Vec<&str> = scoped_ui.rules.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, vec!["dep-ui-billing", "cyc-api-ui"]);
+
+    // Repo filesystem rules are kept iff changed_files is non-empty
+    let mut fs_doc = doc.clone();
+    fs_doc.rules.push(Rule {
+        id: "fs-check".to_owned(),
+        rule_type: RULE_REQUIRE_PATH.to_owned(),
+        path: "Cargo.toml".to_owned(),
+        ..Rule::default()
+    });
+    fs_doc.normalize_and_validate().expect("valid fs_doc");
+    assert!(crate::snapshotdiff::plan_scoped_document(&fs_doc, &[]).is_none());
+    let scoped_fs =
+        crate::snapshotdiff::plan_scoped_document(&fs_doc, &["unrelated/a.txt".to_owned()])
+            .unwrap();
+    let ids: Vec<&str> = scoped_fs.rules.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, vec!["fs-check"]);
+}
+
+#[test]
+fn scoped_diff_matches_full_diff_across_all_rule_changes() {
+    struct DualSnapshotSource {
+        before_graph: Graph,
+        after_graph: Graph,
+    }
+    impl GraphSource for DualSnapshotSource {
+        fn load_graph_with_options(
+            &self,
+            snapshot: &Path,
+            options: &LoadOptions,
+        ) -> Result<Graph, PitlordError> {
+            let base = if snapshot == Path::new("before.db") {
+                &self.before_graph
+            } else {
+                &self.after_graph
+            };
+            // Mirror real Arcana relation_filter behavior to verify P8 + P9 together.
+            let mut filtered = Graph {
+                sources: base.sources.clone(),
+                outgoing: BTreeMap::new(),
+                relationships: base.relationships,
+            };
+            for (src_id, rels) in &base.outgoing {
+                let kept: Vec<Relationship> = rels
+                    .iter()
+                    .filter(|r| {
+                        options.relation_filter.is_empty()
+                            || options.relation_filter.contains(&r.relation)
+                    })
+                    .cloned()
+                    .collect();
+                if !kept.is_empty() {
+                    filtered.outgoing.insert(*src_id, kept);
+                }
+            }
+            Ok(filtered)
+        }
+        fn resolve_qualified(&self, _: &Path, _: &str) -> Result<Vec<Node>, PitlordError> {
+            Ok(Vec::new())
+        }
+        fn has_qualified_relationship(
+            &self,
+            _: &Path,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<bool, PitlordError> {
+            Ok(false)
+        }
+        fn inspect_architecture(
+            &self,
+            _: &Path,
+            _: &InspectOptions,
+        ) -> Result<ArchitectureSummary, PitlordError> {
+            Ok(ArchitectureSummary::default())
+        }
+    }
+
+    let mut doc = Document {
+        version: VERSION,
+        areas: vec![
+            Area {
+                id: "api".to_owned(),
+                paths: vec!["api".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "storage".to_owned(),
+                paths: vec!["storage".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "auth".to_owned(),
+                paths: vec!["auth".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "legacy".to_owned(),
+                paths: vec!["legacy".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "untouched_a".to_owned(),
+                paths: vec!["untouched_a".to_owned()],
+                ..Area::default()
+            },
+            Area {
+                id: "untouched_b".to_owned(),
+                paths: vec!["untouched_b".to_owned()],
+                ..Area::default()
+            },
+        ],
+        rules: vec![
+            Rule {
+                id: "dep-api-storage".to_owned(),
+                rule_type: RULE_FORBID_DEPENDENCY.to_owned(),
+                from_areas: vec!["api".to_owned()],
+                to_areas: vec!["storage".to_owned()],
+                relations: vec!["calls".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "dep-auth-legacy".to_owned(),
+                rule_type: RULE_FORBID_DEPENDENCY.to_owned(),
+                from_areas: vec!["auth".to_owned()],
+                to_areas: vec!["legacy".to_owned()],
+                relations: vec!["imports".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "dep-untouched".to_owned(),
+                rule_type: RULE_FORBID_DEPENDENCY.to_owned(),
+                from_areas: vec!["untouched_a".to_owned()],
+                to_areas: vec!["untouched_b".to_owned()],
+                relations: vec!["calls".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "cyc-api-auth".to_owned(),
+                rule_type: RULE_FORBID_AREA_CYCLES.to_owned(),
+                areas: vec!["api".to_owned(), "auth".to_owned()],
+                relations: vec!["calls".to_owned()],
+                ..Rule::default()
+            },
+            Rule {
+                id: "own-api".to_owned(),
+                rule_type: RULE_REQUIRE_OWNERSHIP.to_owned(),
+                scope_paths: vec!["api".to_owned(), "unowned_zone".to_owned()],
+                ..Rule::default()
+            },
+        ],
+        ..Document::default()
+    };
+    doc.normalize_and_validate().expect("valid differential doc");
+
+    let n_api = make_node(1, "file", "api/handler.rs", "handler.rs", Some(1));
+    let n_storage = make_node(2, "file", "storage/db.rs", "db.rs", Some(1));
+    let n_auth = make_node(3, "file", "auth/login.rs", "login.rs", Some(1));
+    let n_legacy = make_node(4, "file", "legacy/old.rs", "old.rs", Some(1));
+    let n_untouched_a = make_node(5, "file", "untouched_a/a.rs", "a.rs", Some(1));
+    let n_untouched_b = make_node(6, "file", "untouched_b/b.rs", "b.rs", Some(1));
+    let n_unowned_old = make_node(7, "file", "unowned_zone/old.rs", "old.rs", None);
+    let n_unowned_new = make_node(8, "file", "unowned_zone/new.rs", "new.rs", None);
+
+    // Before:
+    // - auth -> legacy (imports) [will be RESOLVED]
+    // - untouched_a -> untouched_b (calls) [persistent, untouched]
+    // - api -> auth (calls) [half of cycle]
+    // - unowned_zone/old.rs [will be RESOLVED]
+    let mut before_outgoing = BTreeMap::new();
+    before_outgoing.insert(
+        n_auth.node_id,
+        vec![Relationship {
+            relation: "imports".to_owned(),
+            node: n_legacy.clone(),
+        }],
+    );
+    before_outgoing.insert(
+        n_untouched_a.node_id,
+        vec![Relationship {
+            relation: "calls".to_owned(),
+            node: n_untouched_b.clone(),
+        }],
+    );
+    before_outgoing.insert(
+        n_api.node_id,
+        vec![Relationship {
+            relation: "calls".to_owned(),
+            node: n_auth.clone(),
+        }],
+    );
+    let before_graph = Graph {
+        sources: vec![
+            n_api.clone(),
+            n_storage.clone(),
+            n_auth.clone(),
+            n_legacy.clone(),
+            n_untouched_a.clone(),
+            n_untouched_b.clone(),
+            n_unowned_old.clone(),
+        ],
+        outgoing: before_outgoing,
+        relationships: 3,
+    };
+
+    // After:
+    // - api -> storage (calls) [INTRODUCED via target storage/db.rs or api/handler.rs]
+    // - auth -> api (calls) + api -> auth (calls) [cycle INTRODUCED]
+    // - auth -> legacy removed [RESOLVED]
+    // - untouched_a -> untouched_b stays [persistent, untouched]
+    // - unowned_zone/new.rs [INTRODUCED], unowned_zone/old.rs removed [RESOLVED]
+    let mut after_outgoing = BTreeMap::new();
+    after_outgoing.insert(
+        n_api.node_id,
+        vec![
+            Relationship {
+                relation: "calls".to_owned(),
+                node: n_storage.clone(),
+            },
+            Relationship {
+                relation: "calls".to_owned(),
+                node: n_auth.clone(),
+            },
+        ],
+    );
+    after_outgoing.insert(
+        n_auth.node_id,
+        vec![Relationship {
+            relation: "calls".to_owned(),
+            node: n_api.clone(),
+        }],
+    );
+    after_outgoing.insert(
+        n_untouched_a.node_id,
+        vec![Relationship {
+            relation: "calls".to_owned(),
+            node: n_untouched_b.clone(),
+        }],
+    );
+    let after_graph = Graph {
+        sources: vec![
+            n_api,
+            n_storage,
+            n_auth,
+            n_legacy,
+            n_untouched_a,
+            n_untouched_b,
+            n_unowned_new,
+        ],
+        outgoing: after_outgoing,
+        relationships: 4,
+    };
+
+    let mut before_digests = BTreeMap::new();
+    before_digests.insert("api/handler.rs".to_owned(), 1);
+    before_digests.insert("storage/db.rs".to_owned(), 1);
+    before_digests.insert("auth/login.rs".to_owned(), 1);
+    before_digests.insert("legacy/old.rs".to_owned(), 1);
+    before_digests.insert("untouched_a/a.rs".to_owned(), 1);
+    before_digests.insert("untouched_b/b.rs".to_owned(), 1);
+    before_digests.insert("unowned_zone/old.rs".to_owned(), 1);
+
+    let mut after_digests = BTreeMap::new();
+    after_digests.insert("api/handler.rs".to_owned(), 2); // modified
+    after_digests.insert("storage/db.rs".to_owned(), 1);
+    after_digests.insert("auth/login.rs".to_owned(), 2); // modified
+    after_digests.insert("legacy/old.rs".to_owned(), 1);
+    after_digests.insert("untouched_a/a.rs".to_owned(), 1); // untouched!
+    after_digests.insert("untouched_b/b.rs".to_owned(), 1); // untouched!
+    after_digests.insert("unowned_zone/new.rs".to_owned(), 1); // added; old.rs removed
+
+    let source = DualSnapshotSource {
+        before_graph,
+        after_graph,
+    };
+
+    let full_before = crate::checker::evaluate(
+        doc.clone(),
+        "policy.json",
+        Path::new("."),
+        Path::new("before.db"),
+        &source,
+    )
+    .unwrap();
+    let full_after = crate::checker::evaluate(
+        doc.clone(),
+        "policy.json",
+        Path::new("."),
+        Path::new("after.db"),
+        &source,
+    )
+    .unwrap();
+    let full_diff = crate::snapshotdiff::compare(
+        "policy.json",
+        "before.db",
+        "after.db",
+        &full_before.report.diagnostics,
+        &full_after.report.diagnostics,
+    );
+
+    let changed = crate::snapshotdiff::changed_files_between(&before_digests, &after_digests);
+    let scoped_doc = crate::snapshotdiff::plan_scoped_document(&doc, &changed)
+        .expect("changed rules should survive");
+    assert!(
+        scoped_doc.rules.iter().all(|r| r.id != "dep-untouched"),
+        "untouched rule must be scoped out"
+    );
+
+    let scoped_before = crate::checker::evaluate(
+        scoped_doc.clone(),
+        "policy.json",
+        Path::new("."),
+        Path::new("before.db"),
+        &source,
+    )
+    .unwrap();
+    let scoped_after = crate::checker::evaluate(
+        scoped_doc,
+        "policy.json",
+        Path::new("."),
+        Path::new("after.db"),
+        &source,
+    )
+    .unwrap();
+    let scoped_diff = crate::snapshotdiff::compare(
+        "policy.json",
+        "before.db",
+        "after.db",
+        &scoped_before.report.diagnostics,
+        &scoped_after.report.diagnostics,
+    );
+
+    assert_eq!(scoped_diff.introduced, full_diff.introduced);
+    assert_eq!(scoped_diff.resolved, full_diff.resolved);
+    assert!(!full_diff.introduced.is_empty());
+    assert!(!full_diff.resolved.is_empty());
+    assert_eq!(full_diff.persistent.len(), 1);
+}

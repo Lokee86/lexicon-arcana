@@ -1,8 +1,7 @@
-use std::collections::BTreeSet;
-
 use pitlord_core::{
     Disposition, Evidence, Finding, Graph, PitlordError, Scope, Severity, finding_id,
 };
+use rustc_hash::FxHashSet;
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::{
@@ -194,7 +193,7 @@ fn compute_boundary_cohesion_regions(
     let mut internal_support = vec![0usize; region_count];
     let mut outgoing = vec![0usize; region_count];
     let mut incoming = vec![0usize; region_count];
-    let mut targets: Vec<BTreeSet<RegionId>> = vec![BTreeSet::new(); region_count];
+    let mut targets: Vec<FxHashSet<RegionId>> = vec![FxHashSet::default(); region_count];
 
     for idx in 0..unit_count {
         let rid = semantic.file_region[idx];

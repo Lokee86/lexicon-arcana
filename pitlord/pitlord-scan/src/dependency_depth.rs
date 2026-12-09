@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-
 use pitlord_core::{Disposition, Evidence, Finding, PitlordError, Scope, Severity, finding_id};
+use rustc_hash::FxHashSet;
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::{
@@ -277,7 +276,7 @@ fn follow_dominant_dependency_chain(
 }
 
 fn dependency_chain_regions(chain: &[FileId], semantic: &RegionTable) -> (Vec<String>, usize) {
-    let mut seen: HashSet<RegionId> = HashSet::new();
+    let mut seen: FxHashSet<RegionId> = FxHashSet::default();
     let mut regions = Vec::new();
     let mut transitions = 0usize;
     let mut previous: Option<RegionId> = None;

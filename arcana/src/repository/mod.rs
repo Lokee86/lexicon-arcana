@@ -1,5 +1,6 @@
 //! Language-neutral repository facts and deterministic compatibility formats.
 
+mod architecture;
 mod catalogue;
 mod compiler;
 #[cfg(test)]
@@ -47,6 +48,11 @@ mod repository_snapshot_validation;
 mod repository_update_base;
 mod unresolved;
 
+pub use architecture::{
+    ArchitectureSummaryError, ArchitectureSummaryOptions, RepositoryArchitectureCommunity,
+    RepositoryArchitectureSummary, RepositoryCommunityPath,
+};
+pub(crate) use architecture::{RelationMask, bounded_result_limit};
 pub use catalogue::{
     CatalogueEntry, CatalogueError, RepositoryCatalogue, read_catalogue, write_catalogue,
 };

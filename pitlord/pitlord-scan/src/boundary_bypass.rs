@@ -1,9 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use pitlord_core::path::posix_dir;
 use pitlord_core::{
     Disposition, Evidence, Finding, Graph, PitlordError, Scope, Severity, finding_id,
 };
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::{FileId, PreparedScanGraph, RegionId, normalized_unit_path};
@@ -74,8 +73,8 @@ pub fn detect_boundary_bypass_with_prepared(
 }
 
 struct BypassGraph {
-    outgoing: Vec<BTreeMap<FileId, BTreeSet<&'static str>>>,
-    incoming: Vec<BTreeSet<FileId>>,
+    outgoing: Vec<FxHashMap<FileId, FxHashSet<&'static str>>>,
+    incoming: Vec<FxHashSet<FileId>>,
 }
 
 struct BypassCandidate {
@@ -104,8 +103,9 @@ fn bypass_relation(relation: &str) -> Option<&'static str> {
 
 fn build_bypass_graph(graph: &Graph, prepared: &PreparedScanGraph) -> BypassGraph {
     let n = prepared.file_count();
-    let mut outgoing = vec![BTreeMap::new(); n];
-    let mut incoming = vec![BTreeSet::new(); n];
+    let mut outgoing: Vec<FxHashMap<FileId, FxHashSet<&'static str>>> =
+        vec![FxHashMap::default(); n];
+    let mut incoming = vec![FxHashSet::default(); n];
 
     for source in &graph.sources {
         let source_path = normalized_unit_path(&source.path);
@@ -128,7 +128,7 @@ fn build_bypass_graph(graph: &Graph, prepared: &PreparedScanGraph) -> BypassGrap
             }
             outgoing[src_id.0 as usize]
                 .entry(dst_id)
-                .or_insert_with(BTreeSet::new)
+                .or_default()
                 .insert(rel_name);
             incoming[dst_id.0 as usize].insert(src_id);
         }
@@ -142,7 +142,7 @@ fn boundary_bypass_candidates(
     prepared: &PreparedScanGraph,
 ) -> Vec<BypassCandidate> {
     let semantic = &prepared.semantic_regions;
-    let mut best: BTreeMap<(FileId, FileId), BypassCandidate> = BTreeMap::new();
+    let mut best: FxHashMap<(FileId, FileId), BypassCandidate> = FxHashMap::default();
 
     for (gateway_idx, downstream) in edges.outgoing.iter().enumerate() {
         if downstream.is_empty() {
@@ -199,10 +199,11 @@ fn boundary_bypass_candidates(
                     ) {
                         continue;
                     }
-                    let relations: Vec<&'static str> = edges.outgoing[source.0 as usize]
+                    let mut relations: Vec<&'static str> = edges.outgoing[source.0 as usize]
                         .get(&target)
                         .map(|set| set.iter().copied().collect())
                         .unwrap_or_default();
+                    relations.sort_unstable();
                     let candidate = BypassCandidate {
                         source,
                         gateway,
@@ -244,10 +245,10 @@ fn boundary_bypass_candidates(
 
 fn gateway_peer_groups(
     gateway: FileId,
-    incoming: &[BTreeSet<FileId>],
+    incoming: &[FxHashSet<FileId>],
     file_region: &[RegionId],
-) -> BTreeMap<RegionId, Vec<FileId>> {
-    let mut groups: BTreeMap<RegionId, Vec<FileId>> = BTreeMap::new();
+) -> FxHashMap<RegionId, Vec<FileId>> {
+    let mut groups: FxHashMap<RegionId, Vec<FileId>> = FxHashMap::default();
     for &source in &incoming[gateway.0 as usize] {
         let rid = file_region[source.0 as usize];
         groups.entry(rid).or_default().push(source);
@@ -258,7 +259,7 @@ fn gateway_peer_groups(
 fn direct_region_sources(
     target: FileId,
     region_id: RegionId,
-    incoming: &[BTreeSet<FileId>],
+    incoming: &[FxHashSet<FileId>],
     file_region: &[RegionId],
 ) -> Vec<FileId> {
     incoming[target.0 as usize]
@@ -270,10 +271,10 @@ fn direct_region_sources(
 
 fn incoming_region_count(
     target: FileId,
-    incoming: &[BTreeSet<FileId>],
+    incoming: &[FxHashSet<FileId>],
     file_region: &[RegionId],
 ) -> usize {
-    let mut regions = BTreeSet::new();
+    let mut regions = FxHashSet::default();
     for &source in &incoming[target.0 as usize] {
         regions.insert(file_region[source.0 as usize]);
     }
@@ -377,6 +378,8 @@ impl BypassCandidate {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use pitlord_core::{Graph, Node, Relationship, Span};
 
     use super::*;

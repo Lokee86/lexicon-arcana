@@ -21,6 +21,23 @@ pub fn relationship_source_prefixes(document: &Document) -> Vec<String> {
     collect_source_prefixes(document, false)
 }
 
+pub fn required_relations(doc: &Document) -> Vec<String> {
+    let mut relations = BTreeSet::new();
+    for rule in &doc.rules {
+        if matches!(
+            rule.rule_type.as_str(),
+            RULE_FORBID_DEPENDENCY | RULE_FORBID_AREA_CYCLES
+        ) {
+            for relation in &rule.relations {
+                if !relation.is_empty() {
+                    relations.insert(relation.clone());
+                }
+            }
+        }
+    }
+    relations.into_iter().collect()
+}
+
 pub fn requires_graph(document: &Document) -> bool {
     document.rules.iter().any(|rule| {
         matches!(

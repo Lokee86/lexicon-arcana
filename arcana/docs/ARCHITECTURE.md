@@ -229,7 +229,7 @@ Evidence: [`lexicon/records.rs`](../src/lexicon/records.rs), [`repository/increm
 
 ## Query ownership
 
-Interactive protocol sessions and in-process Rust consumers (such as `pitlord-arcana`) consume `repository::RepositoryQuerySnapshot` along with public `NodeKind`/`RelationKind` `as_str`/`parse` helpers in `src/repository/model.rs`. This owner binds one validated immutable generation to its visible graph, file-backed metadata, persisted lookup indexes, bounded sequential scans, and source-range unresolved reads. Protocol handlers render individual owned response entries; they do not own a reconstructed `RepositoryCatalogue` or repository-wide unresolved index. Rich `RepositorySnapshot` restoration and semantic compilation remain explicit audit/build responsibilities. See [Repository snapshots](repository-snapshots.md) for integrity, memory, duplicate-record, and query contracts.
+Interactive protocol sessions and in-process Rust consumers (such as `pitlord-arcana`) consume `repository::RepositoryQuerySnapshot` (including typed `architecture_summary` in `src/repository/architecture.rs`) along with public `NodeKind`/`RelationKind` `as_str`/`parse` helpers in `src/repository/model.rs`. This owner binds one validated immutable generation to its visible graph, file-backed metadata, persisted lookup indexes, bounded sequential scans, and source-range unresolved reads. Protocol handlers render individual owned response entries; they do not own a reconstructed `RepositoryCatalogue` or repository-wide unresolved index. Rich `RepositorySnapshot` restoration and semantic compilation remain explicit audit/build responsibilities. See [Repository snapshots](repository-snapshots.md) for integrity, memory, duplicate-record, and query contracts.
 
 ## Code map
 

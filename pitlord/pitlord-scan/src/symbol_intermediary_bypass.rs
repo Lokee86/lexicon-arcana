@@ -1,6 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
-
 use pitlord_core::{Disposition, Evidence, Finding, Graph, Node, PitlordError, Scope, Severity, finding_id};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::normalized_unit_path;
@@ -31,9 +30,9 @@ impl Analyzer for SymbolIntermediaryBypassAnalyzer {
 }
 
 pub(crate) struct SymbolCallGraph {
-    pub nodes: BTreeMap<u32, Node>,
-    pub outgoing: BTreeMap<u32, BTreeSet<u32>>,
-    pub incoming: BTreeMap<u32, BTreeSet<u32>>,
+    pub nodes: FxHashMap<u32, Node>,
+    pub outgoing: FxHashMap<u32, FxHashSet<u32>>,
+    pub incoming: FxHashMap<u32, FxHashSet<u32>>,
 }
 
 #[derive(Clone)]
@@ -45,7 +44,7 @@ pub(crate) struct SymbolWrapper {
 #[derive(Default)]
 struct SymbolWrapperFamilyMetrics {
     active_wrappers: usize,
-    support: BTreeMap<u32, usize>,
+    support: FxHashMap<u32, usize>,
 }
 
 struct SymbolIntermediaryBypassCandidate {
@@ -68,8 +67,8 @@ pub fn detect_symbol_intermediary_bypass(graph: &Graph, _scope_path: &str) -> Ve
         .collect()
 }
 
-pub(crate) fn symbol_bypass_file_paths(nodes: &[Node]) -> HashSet<String> {
-    let mut paths = HashSet::new();
+pub(crate) fn symbol_bypass_file_paths(nodes: &[Node]) -> FxHashSet<String> {
+    let mut paths = FxHashSet::default();
     for node in nodes {
         if node.kind != "file" {
             continue;
@@ -146,9 +145,9 @@ pub(crate) fn is_callable_symbol(node: &Node) -> bool {
 pub(crate) fn build_symbol_call_graph(graph: &Graph) -> SymbolCallGraph {
     let files = symbol_bypass_file_paths(&graph.sources);
     let mut result = SymbolCallGraph {
-        nodes: BTreeMap::new(),
-        outgoing: BTreeMap::new(),
-        incoming: BTreeMap::new(),
+        nodes: FxHashMap::default(),
+        outgoing: FxHashMap::default(),
+        incoming: FxHashMap::default(),
     };
     for node in &graph.sources {
         if files.contains(&normalized_unit_path(&node.path)) && is_callable_symbol(node) {
@@ -213,8 +212,8 @@ pub(crate) fn symbol_wrappers(graph: &SymbolCallGraph) -> Vec<SymbolWrapper> {
 fn active_wrapper_families(
     graph: &SymbolCallGraph,
     wrappers: &[SymbolWrapper],
-) -> BTreeMap<String, SymbolWrapperFamilyMetrics> {
-    let mut families: BTreeMap<String, SymbolWrapperFamilyMetrics> = BTreeMap::new();
+) -> FxHashMap<String, SymbolWrapperFamilyMetrics> {
+    let mut families: FxHashMap<String, SymbolWrapperFamilyMetrics> = FxHashMap::default();
     for wrapper in wrappers {
         let callers = same_file_callers(graph, &wrapper.intermediary);
         if callers.is_empty() {
@@ -224,7 +223,7 @@ fn active_wrapper_families(
         let metrics = families.entry(key).or_default();
         metrics.active_wrappers += 1;
         let wrapper_target_file = normalized_unit_path(&wrapper.target.path);
-        let mut seen_support = BTreeSet::new();
+        let mut seen_support = FxHashSet::default();
         for caller in callers {
             let Some(outgoing) = graph.outgoing.get(&caller.node_id) else {
                 continue;
@@ -302,7 +301,7 @@ fn wrapper_family_key(wrapper: &SymbolWrapper) -> String {
 fn symbol_intermediary_bypass_candidates(
     graph: &SymbolCallGraph,
     wrappers: &[SymbolWrapper],
-    families: &BTreeMap<String, SymbolWrapperFamilyMetrics>,
+    families: &FxHashMap<String, SymbolWrapperFamilyMetrics>,
 ) -> Vec<SymbolIntermediaryBypassCandidate> {
     let mut candidates = Vec::new();
     for wrapper in wrappers {

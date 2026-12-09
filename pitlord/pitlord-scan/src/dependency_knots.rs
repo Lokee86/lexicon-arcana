@@ -1,7 +1,6 @@
-use std::collections::HashMap;
-
 use pitlord_core::path::posix_dir;
 use pitlord_core::{Disposition, Evidence, Finding, PitlordError, Scope, Severity, finding_id};
+use rustc_hash::FxHashMap;
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::{FileId, PreparedScanGraph, RegionId, RegionTable, summarized_paths};
@@ -99,7 +98,7 @@ pub fn detect_dependency_knots(prepared: &PreparedScanGraph) -> Vec<Finding> {
 }
 
 fn dependency_component_regions(members: &[FileId], semantic: &RegionTable) -> Vec<String> {
-    let mut by_id: HashMap<RegionId, &str> = HashMap::new();
+    let mut by_id: FxHashMap<RegionId, &str> = FxHashMap::default();
     for &fid in members {
         let rid = semantic.file_region[fid.0 as usize];
         by_id.insert(rid, semantic.labels[rid.0 as usize].as_str());

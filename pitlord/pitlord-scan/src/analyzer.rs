@@ -272,6 +272,7 @@ impl<'a> ScanEngine<'a> {
             let load_options = LoadOptions {
                 source_prefixes: vec![path_prefix.clone()],
                 outgoing_prefixes: vec![path_prefix.clone()],
+                ..Default::default()
             };
             loader.load_graph_with_options(&input.snapshot_path, &load_options)?
         } else {
@@ -1000,5 +1001,152 @@ mod tests {
             .unwrap_err();
         assert_eq!(e1.to_string(), e4.to_string());
         assert_eq!(e1.to_string(), "scan analyzer \"first\": first boom");
+    }
+
+    #[test]
+    fn scale_determinism_jobs_1_vs_4() {
+        const REGIONS: usize = 10;
+        const FILES_PER_REGION: usize = 40;
+        const TOTAL_FILES: usize = REGIONS * FILES_PER_REGION; // 400 files
+
+        let mut sources = Vec::with_capacity(TOTAL_FILES + REGIONS + 32);
+        let mut outgoing: BTreeMap<u32, Vec<Relationship>> = BTreeMap::new();
+        let mut file_paths = Vec::with_capacity(TOTAL_FILES);
+        let mut rel_count = 0usize;
+
+        for r in 0..REGIONS {
+            for f in 0..FILES_PER_REGION {
+                let idx = r * FILES_PER_REGION + f;
+                let fid = (idx + 1) as u32;
+                let path = format!("reg_{r:02}/file_{f:02}.go");
+                sources.push(Node {
+                    node_id: fid,
+                    kind: "file".to_owned(),
+                    path: path.clone(),
+                    name: format!("file_{f:02}.go"),
+                    ..Default::default()
+                });
+                file_paths.push(path);
+            }
+        }
+
+        // Semantic namespace regions for each of the 10 regions.
+        for r in 0..REGIONS {
+            let ns_id = 10_000 + r as u32;
+            sources.push(Node {
+                node_id: ns_id,
+                key: format!("reg_{r:02}"),
+                kind: "namespace".to_owned(),
+                path: format!("reg_{r:02}/file_00.go"),
+                name: format!("reg_{r:02}"),
+                ..Default::default()
+            });
+            let mut members = Vec::with_capacity(FILES_PER_REGION);
+            for f in 0..FILES_PER_REGION {
+                let idx = r * FILES_PER_REGION + f;
+                members.push(Relationship {
+                    relation: "contains".to_owned(),
+                    node: Node {
+                        node_id: (idx + 1) as u32,
+                        kind: "file".to_owned(),
+                        path: file_paths[idx].clone(),
+                        ..Default::default()
+                    },
+                });
+            }
+            rel_count += members.len();
+            outgoing.insert(ns_id, members);
+        }
+
+        let mut add_edge = |src_idx: usize, dst_idx: usize, rel: &str| {
+            outgoing
+                .entry((src_idx + 1) as u32)
+                .or_default()
+                .push(Relationship {
+                    relation: rel.to_owned(),
+                    node: Node {
+                        node_id: (dst_idx + 1) as u32,
+                        kind: "file".to_owned(),
+                        path: file_paths[dst_idx].clone(),
+                        ..Default::default()
+                    },
+                });
+            rel_count += 1;
+        };
+
+        // Baseline sparse intra-region dependencies.
+        for r in 0..REGIONS {
+            let base = r * FILES_PER_REGION;
+            for f in 0..(FILES_PER_REGION - 1) {
+                if f % 2 == 0 {
+                    add_edge(base + f, base + f + 1, "imports");
+                }
+            }
+        }
+
+        // Cross-region dependency-pressure & hub-bottleneck hub at (0, 0).
+        for r in 1..REGIONS {
+            for f in 0..3 {
+                add_edge(r * FILES_PER_REGION + f, 0, "calls");
+                add_edge(0, r * FILES_PER_REGION + 10 + f, "calls");
+            }
+        }
+
+        // 3-region knot across reg_01, reg_02, reg_03.
+        add_edge(1 * FILES_PER_REGION + 5, 2 * FILES_PER_REGION + 5, "imports");
+        add_edge(2 * FILES_PER_REGION + 5, 3 * FILES_PER_REGION + 5, "imports");
+        add_edge(3 * FILES_PER_REGION + 5, 1 * FILES_PER_REGION + 5, "imports");
+
+        // 6-hop dominant depth chain across reg_04..reg_09.
+        for r in 4..9 {
+            add_edge(r * FILES_PER_REGION + 20, (r + 1) * FILES_PER_REGION + 20, "calls");
+        }
+
+        // Boundary bypass: peers in reg_02 -> gateway (reg_01/file_01) -> target (reg_03/file_01),
+        // with one direct bypasser in reg_02 -> target.
+        let gateway = 1 * FILES_PER_REGION + 1;
+        let target = 3 * FILES_PER_REGION + 1;
+        add_edge(gateway, target, "calls");
+        for peer_f in 25..30 {
+            add_edge(2 * FILES_PER_REGION + peer_f, gateway, "calls");
+        }
+        add_edge(2 * FILES_PER_REGION + 31, target, "calls");
+
+        let graph = Graph {
+            sources,
+            outgoing,
+            relationships: rel_count,
+        };
+        let loader = FakeGraphLoader::new(graph);
+        let engine = ScanEngine {
+            loader: Some(&loader),
+            analyzers: None,
+        };
+        assert_eq!(
+            AnalyzerRegistry::built_in().architecture_analyzers().len(),
+            10
+        );
+
+        let r1 = engine
+            .run(&ScanInput {
+                snapshot_path: PathBuf::from("scale-snap"),
+                path_prefix: ".".to_owned(),
+                jobs: 1,
+                ..Default::default()
+            })
+            .unwrap();
+        let r4 = engine
+            .run(&ScanInput {
+                snapshot_path: PathBuf::from("scale-snap"),
+                path_prefix: ".".to_owned(),
+                jobs: 4,
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert!(!r1.findings.is_empty());
+        let bytes_1 = serde_json::to_vec(&r1).unwrap();
+        let bytes_4 = serde_json::to_vec(&r4).unwrap();
+        assert_eq!(bytes_1, bytes_4);
     }
 }

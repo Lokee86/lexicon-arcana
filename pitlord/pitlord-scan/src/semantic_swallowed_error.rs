@@ -1,9 +1,8 @@
-use std::collections::HashSet;
-
 use pitlord_core::{
     Disposition, Evidence, Finding, Graph, Node, PitlordError, Scope, Severity, SourceSpan, Span,
     finding_id,
 };
+use rustc_hash::FxHashSet;
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::normalized_unit_path;
@@ -57,8 +56,8 @@ impl Analyzer for SwallowedErrorAnalyzer {
 pub(crate) fn semantic_capability_paths(
     graph: &Graph,
     required: &[SemanticCapability],
-) -> HashSet<String> {
-    let mut paths = HashSet::new();
+) -> FxHashSet<String> {
+    let mut paths = FxHashSet::default();
     for node in &graph.sources {
         if node.kind == "protocol"
             && node.name.starts_with(SEMANTIC_CAPABILITY_PREFIX)
@@ -75,7 +74,7 @@ fn capability_node_satisfies(name: &str, required: &[SemanticCapability]) -> boo
     let (_p0, _p1, Some(raw_caps)) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    let available: HashSet<&str> = raw_caps.split(',').map(str::trim).collect();
+    let available: FxHashSet<&str> = raw_caps.split(',').map(str::trim).collect();
     required
         .iter()
         .all(|cap| available.contains(cap.as_str()))
@@ -170,7 +169,7 @@ pub(crate) fn span_identity(span: &Span) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashSet};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 

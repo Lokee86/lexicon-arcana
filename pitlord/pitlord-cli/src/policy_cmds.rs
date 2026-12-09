@@ -189,7 +189,7 @@ pub fn run_diff(
     stdout: &mut dyn Write,
     version: &str,
 ) -> Result<u8, PitlordError> {
-    let parsed = ParsedArgs::parse(args, &[])?;
+    let parsed = ParsedArgs::parse(args, &["full"])?;
     let before_raw = parsed.opt_non_empty("before-snapshot");
     let repo = parsed.get_or("repo", ".");
     let after_raw = parsed
@@ -197,6 +197,7 @@ pub fn run_diff(
         .or_else(|| parsed.opt_non_empty("snapshot"));
     let policy_raw = parsed.opt_non_empty("policy");
     let format = parsed.get_or("format", "text");
+    let full = parsed.flag_bool("full");
     let _arcana = parsed.opt_non_empty("arcana");
     let _timeout = parse_go_duration(&parsed.get_or("timeout", "2m"))?;
 
@@ -211,47 +212,70 @@ pub fn run_diff(
     let repo_path = Path::new(&repo);
     let before_snap = resolve_snapshot(repo_path, Some(Path::new(before_path)))?;
     let after_snap = resolve_snapshot(repo_path, after_raw.map(Path::new))?;
-
-    // P5: Evaluate before and after snapshots concurrently using separate
-    // RepositoryGraphSource instances (RepositoryQuerySnapshot is !Sync).
-    let (before_join, after_join) = std::thread::scope(|scope| {
-        let before_handle = scope.spawn(|| {
-            let source = RepositoryGraphSource::new();
-            pitlord_policy::checker::evaluate(
-                doc.clone(),
-                policy_path,
-                repo_path,
-                &before_snap,
-                &source,
-            )
-        });
-        let after_handle = scope.spawn(|| {
-            let source = RepositoryGraphSource::new();
-            pitlord_policy::checker::evaluate(
-                doc.clone(),
-                policy_path,
-                repo_path,
-                &after_snap,
-                &source,
-            )
-        });
-        (before_handle.join(), after_handle.join())
-    });
-
-    let before_res = before_join
-        .map_err(|_| PitlordError::process("before-snapshot evaluation thread panicked"))??;
-    let after_res = after_join
-        .map_err(|_| PitlordError::process("after-snapshot evaluation thread panicked"))??;
-
     let before_label = before_snap.display().to_string();
     let after_label = after_snap.display().to_string();
-    let diff = pitlord_policy::snapshotdiff::compare(
-        policy_path,
-        &before_label,
-        &after_label,
-        &before_res.report.diagnostics,
-        &after_res.report.diagnostics,
-    );
+
+    let scoped_doc = if full {
+        Some(doc)
+    } else {
+        let digest_source = RepositoryGraphSource::new();
+        match (
+            digest_source.load_file_digests(&before_snap)?,
+            digest_source.load_file_digests(&after_snap)?,
+        ) {
+            (Some(before_digests), Some(after_digests)) => {
+                let changed = pitlord_policy::snapshotdiff::changed_files_between(
+                    &before_digests,
+                    &after_digests,
+                );
+                pitlord_policy::snapshotdiff::plan_scoped_document(&doc, &changed)
+            }
+            _ => Some(doc),
+        }
+    };
+
+    let diff = if let Some(eval_doc) = scoped_doc {
+        // P5: Evaluate before and after snapshots concurrently using separate
+        // RepositoryGraphSource instances (RepositoryQuerySnapshot is !Sync).
+        let (before_join, after_join) = std::thread::scope(|scope| {
+            let before_handle = scope.spawn(|| {
+                let source = RepositoryGraphSource::new();
+                pitlord_policy::checker::evaluate(
+                    eval_doc.clone(),
+                    policy_path,
+                    repo_path,
+                    &before_snap,
+                    &source,
+                )
+            });
+            let after_handle = scope.spawn(|| {
+                let source = RepositoryGraphSource::new();
+                pitlord_policy::checker::evaluate(
+                    eval_doc.clone(),
+                    policy_path,
+                    repo_path,
+                    &after_snap,
+                    &source,
+                )
+            });
+            (before_handle.join(), after_handle.join())
+        });
+
+        let before_res = before_join
+            .map_err(|_| PitlordError::process("before-snapshot evaluation thread panicked"))??;
+        let after_res = after_join
+            .map_err(|_| PitlordError::process("after-snapshot evaluation thread panicked"))??;
+
+        pitlord_policy::snapshotdiff::compare(
+            policy_path,
+            &before_label,
+            &after_label,
+            &before_res.report.diagnostics,
+            &after_res.report.diagnostics,
+        )
+    } else {
+        pitlord_policy::snapshotdiff::compare(policy_path, &before_label, &after_label, &[], &[])
+    };
 
     match format.as_str() {
         "text" => pitlord_report::write_diff_text(&mut *stdout, &diff)?,
@@ -310,6 +334,7 @@ pub fn run_analyze(args: &[String], stdout: &mut dyn Write) -> Result<u8, Pitlor
         &LoadOptions {
             source_prefixes,
             outgoing_prefixes: area_paths,
+            ..LoadOptions::default()
         },
     )?;
 

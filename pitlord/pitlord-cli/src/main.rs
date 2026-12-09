@@ -319,6 +319,9 @@ mod tests {
         let (e, _) = run_capture(&["diff"]).unwrap_err();
         assert!(e.to_string().contains("--before-snapshot and --policy are required"));
 
+        let (e, _) = run_capture(&["diff", "--full"]).unwrap_err();
+        assert!(e.to_string().contains("--before-snapshot and --policy are required"));
+
         let (e, _) = run_capture(&["diff", "--format", "bogus"]).unwrap_err();
         assert!(e.to_string().contains("unsupported format \"bogus\""));
 

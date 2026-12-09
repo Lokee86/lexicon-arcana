@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-
 use pitlord_core::{Disposition, Evidence, Finding, PitlordError, Scope, Severity, finding_id};
+use rustc_hash::FxHashSet;
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::{
@@ -156,7 +155,7 @@ pub(crate) fn active_incoming_degrees(adj: &FileAdjGraph) -> Vec<usize> {
 
 pub(crate) fn cross_region_count(peers: &[FileId], owner: FileId, semantic: &RegionTable) -> usize {
     let owner_region = semantic.file_region[owner.0 as usize];
-    let mut regions = HashSet::new();
+    let mut regions = FxHashSet::default();
     for &peer in peers {
         let region = semantic.file_region[peer.0 as usize];
         if region != owner_region {

@@ -1,7 +1,8 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use pitlord_core::path::posix_dir;
 use pitlord_core::{Graph, Node};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::source_role::{
     SourceRole, classify_source_role, is_compatibility_path, is_conventional_composition_seam,
@@ -159,7 +160,7 @@ impl RegionTable {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PreparedScanGraph {
     pub files: Vec<String>,
-    pub file_by_path: HashMap<String, FileId>,
+    pub file_by_path: FxHashMap<String, FileId>,
     pub dir_regions: RegionTable,
     pub semantic_regions: RegionTable,
     pub roles: Vec<SourceRoleFlags>,
@@ -174,7 +175,7 @@ pub struct PreparedScanGraph {
 impl PreparedScanGraph {
     pub fn build(graph: &Graph) -> Self {
         let mut files: Vec<String> = Vec::new();
-        let mut seen_files: HashMap<String, ()> = HashMap::new();
+        let mut seen_files: FxHashSet<String> = FxHashSet::default();
         for node in &graph.sources {
             if node.kind != "file" {
                 continue;
@@ -186,14 +187,14 @@ impl PreparedScanGraph {
             {
                 continue;
             }
-            if seen_files.insert(path.clone(), ()).is_none() {
+            if seen_files.insert(path.clone()) {
                 files.push(path);
             }
         }
         files.sort_unstable();
 
         let n = files.len();
-        let mut file_by_path = HashMap::with_capacity(n);
+        let mut file_by_path = FxHashMap::with_capacity_and_hasher(n, Default::default());
         let mut roles = Vec::with_capacity(n);
         for (idx, path) in files.iter().enumerate() {
             file_by_path.insert(path.clone(), FileId(idx as u32));
@@ -309,7 +310,7 @@ fn build_dir_regions(files: &[String]) -> RegionTable {
         labels: Vec::new(),
         file_region: Vec::with_capacity(files.len()),
     };
-    let mut interner: HashMap<String, RegionId> = HashMap::new();
+    let mut interner: FxHashMap<String, RegionId> = FxHashMap::default();
     for file in files {
         let dir = posix_dir(file);
         let rid = if let Some(&existing) = interner.get(dir) {
@@ -329,12 +330,12 @@ fn build_dir_regions(files: &[String]) -> RegionTable {
 fn build_semantic_regions(
     graph: &Graph,
     files: &[String],
-    file_by_path: &HashMap<String, FileId>,
+    file_by_path: &FxHashMap<String, FileId>,
 ) -> RegionTable {
     let mut assigned: Vec<Option<RegionId>> = vec![None; files.len()];
     let mut ids: Vec<String> = Vec::new();
     let mut labels: Vec<String> = Vec::new();
-    let mut id_to_region: HashMap<String, RegionId> = HashMap::new();
+    let mut id_to_region: FxHashMap<String, RegionId> = FxHashMap::default();
 
     let mut containers: Vec<&Node> = graph
         .sources
@@ -393,7 +394,7 @@ fn build_semantic_regions(
 fn intern_region(
     ids: &mut Vec<String>,
     labels: &mut Vec<String>,
-    id_to_region: &mut HashMap<String, RegionId>,
+    id_to_region: &mut FxHashMap<String, RegionId>,
     id: &str,
     label: &str,
 ) -> RegionId {
@@ -410,7 +411,7 @@ fn intern_region(
 fn container_production_files(
     graph: &Graph,
     container: &Node,
-    file_by_path: &HashMap<String, FileId>,
+    file_by_path: &FxHashMap<String, FileId>,
 ) -> Vec<FileId> {
     let Some(rels) = graph.outgoing.get(&container.node_id) else {
         return Vec::new();
@@ -587,7 +588,7 @@ pub fn prepared_from_unit_edges(
         outgoing: BTreeMap::new(),
         relationships: 0,
     };
-    let mut id_by_path: HashMap<&str, u32> = HashMap::new();
+    let mut id_by_path: FxHashMap<&str, u32> = FxHashMap::default();
     for (idx, (path, _)) in units.iter().enumerate() {
         let fid = (idx + 1) as u32;
         id_by_path.insert(*path, fid);

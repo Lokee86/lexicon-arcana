@@ -4,7 +4,7 @@ use pitlord_core::{Graph, GraphSource, LoadOptions, PitlordError};
 
 use crate::evaluate::{
     build_summary, compare_expectation, evaluate as evaluate_policy,
-    relationship_source_prefixes, requires_graph, source_prefixes,
+    relationship_source_prefixes, required_relations, requires_graph, source_prefixes,
 };
 use crate::homunculus::from_homunculus;
 use crate::load::load;
@@ -86,6 +86,7 @@ pub fn evaluate(
             &LoadOptions {
                 source_prefixes: source_prefixes(&document),
                 outgoing_prefixes: relationship_source_prefixes(&document),
+                relation_filter: required_relations(&document),
             },
         )?
     } else {

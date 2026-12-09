@@ -1,8 +1,9 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use pitlord_core::{
     Disposition, Evidence, Finding, Graph, PitlordError, Scope, Severity, finding_id,
 };
+use rustc_hash::FxHashSet;
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::{
@@ -372,7 +373,7 @@ fn incoming_cross_region_count(
     semantic: &RegionTable,
 ) -> usize {
     let owner_region = semantic.file_region[owner.0 as usize];
-    let mut regions = HashSet::new();
+    let mut regions = FxHashSet::default();
     for &peer in incoming {
         let region = semantic.file_region[peer.0 as usize];
         if region != owner_region {
@@ -423,7 +424,7 @@ fn transitive_impact_candidate(
 }
 
 fn impacted_region_count(dependents: &BitSet, unit_count: usize, semantic: &RegionTable) -> usize {
-    let mut regions = HashSet::new();
+    let mut regions = FxHashSet::default();
     for idx in 0..unit_count {
         if dependents.has(idx) {
             regions.insert(semantic.file_region[idx]);

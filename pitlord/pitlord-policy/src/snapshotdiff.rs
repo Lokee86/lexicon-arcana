@@ -1,9 +1,16 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::fingerprint;
-use crate::model::{Diagnostic, Evidence};
+use crate::evaluate::area_index;
+use crate::match_rules::matches_any_prefix;
+use crate::model::{
+    Area, Diagnostic, Document, Evidence, RULE_FORBID_AREA_CYCLES, RULE_FORBID_CONTENT,
+    RULE_FORBID_DEPENDENCY, RULE_FORBID_PATH, RULE_REQUIRE_CONTENT, RULE_REQUIRE_OWNERSHIP,
+    RULE_REQUIRE_PATH, Rule,
+};
+use crate::normalize::normalize_path;
 
 pub const DIFF_SCHEMA_V1: &str = "pitlord.snapshot-diff.v1";
 
@@ -137,4 +144,129 @@ fn sort_findings(findings: &mut [DiffFinding]) {
             .cmp(&right.rule_id)
             .then_with(|| left.fingerprint.cmp(&right.fingerprint))
     });
+}
+
+/// Returns sorted normalized paths that were added, removed, or changed digest between `before` and `after`.
+pub fn changed_files_between(
+    before: &BTreeMap<String, u64>,
+    after: &BTreeMap<String, u64>,
+) -> Vec<String> {
+    let norm_before = normalize_digest_map(before);
+    let norm_after = normalize_digest_map(after);
+
+    let mut changed = BTreeSet::new();
+    for (path, digest) in &norm_before {
+        if norm_after.get(path) != Some(digest) {
+            changed.insert(path.clone());
+        }
+    }
+    for path in norm_after.keys() {
+        if !norm_before.contains_key(path) {
+            changed.insert(path.clone());
+        }
+    }
+    changed.into_iter().collect()
+}
+
+/// Narrows `doc` to only rules whose findings can possibly differ given `changed_files`.
+/// Returns `None` when no rule can be affected (zero evaluation needed).
+pub fn plan_scoped_document(doc: &Document, changed_files: &[String]) -> Option<Document> {
+    if changed_files.is_empty() {
+        return None;
+    }
+
+    let normalized_changed: Vec<String> = changed_files
+        .iter()
+        .map(|p| normalize_path(p))
+        .filter(|p| !p.is_empty())
+        .collect();
+    if normalized_changed.is_empty() {
+        return None;
+    }
+
+    let areas = area_index(doc);
+    let kept_rules: Vec<Rule> = doc
+        .rules
+        .iter()
+        .filter(|rule| rule_affected_by_changes(rule, &areas, &normalized_changed))
+        .cloned()
+        .collect();
+
+    if kept_rules.is_empty() {
+        None
+    } else {
+        Some(Document {
+            rules: kept_rules,
+            ..doc.clone()
+        })
+    }
+}
+
+fn normalize_digest_map(digests: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for (path, &digest) in digests {
+        let norm = normalize_path(path);
+        if !norm.is_empty() {
+            out.insert(norm, digest);
+        }
+    }
+    out
+}
+
+fn rule_affected_by_changes(
+    rule: &Rule,
+    areas: &BTreeMap<String, Area>,
+    changed_files: &[String],
+) -> bool {
+    match rule.rule_type.as_str() {
+        RULE_FORBID_DEPENDENCY => changed_files.iter().any(|path| {
+            matches_path_endpoint(
+                path,
+                &rule.from_areas,
+                &rule.from_paths,
+                &rule.from_exclude_paths,
+                areas,
+            ) || matches_path_endpoint(
+                path,
+                &rule.to_areas,
+                &rule.to_paths,
+                &rule.to_exclude_paths,
+                areas,
+            )
+        }),
+        RULE_REQUIRE_OWNERSHIP => changed_files.iter().any(|path| {
+            matches_any_prefix(path, &rule.scope_paths)
+                && !matches_any_prefix(path, &rule.scope_exclude_paths)
+        }),
+        RULE_FORBID_AREA_CYCLES => changed_files.iter().any(|path| {
+            rule.areas.iter().any(|area_id| {
+                areas.get(area_id).is_some_and(|area| {
+                    matches_any_prefix(path, &area.paths)
+                        && !matches_any_prefix(path, &area.exclude_paths)
+                })
+            })
+        }),
+        RULE_FORBID_CONTENT | RULE_REQUIRE_CONTENT | RULE_REQUIRE_PATH | RULE_FORBID_PATH => true,
+        _ => true,
+    }
+}
+
+fn matches_path_endpoint(
+    path: &str,
+    area_ids: &[String],
+    paths: &[String],
+    exclude_paths: &[String],
+    areas: &BTreeMap<String, Area>,
+) -> bool {
+    if !paths.is_empty()
+        && matches_any_prefix(path, paths)
+        && !matches_any_prefix(path, exclude_paths)
+    {
+        return true;
+    }
+    area_ids.iter().any(|area_id| {
+        areas.get(area_id).is_some_and(|area| {
+            matches_any_prefix(path, &area.paths) && !matches_any_prefix(path, &area.exclude_paths)
+        })
+    })
 }

@@ -1,6 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use pitlord_core::{Disposition, Evidence, Finding, PitlordError, Scope, Severity, finding_id};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::{
@@ -48,8 +47,8 @@ impl Analyzer for UnstableDependencyDirectionAnalyzer {
 #[derive(Default)]
 struct RegionTopology {
     member_count: usize,
-    incoming: BTreeSet<RegionId>,
-    outgoing: BTreeSet<RegionId>,
+    incoming: FxHashSet<RegionId>,
+    outgoing: FxHashSet<RegionId>,
 }
 
 impl RegionTopology {
@@ -65,8 +64,8 @@ impl RegionTopology {
 #[derive(Default)]
 struct BoundaryStats {
     edges: usize,
-    source_files: BTreeSet<FileId>,
-    target_files: BTreeSet<FileId>,
+    source_files: FxHashSet<FileId>,
+    target_files: FxHashSet<FileId>,
 }
 
 struct DirectionCandidate {
@@ -112,8 +111,8 @@ pub fn detect_unstable_dependency_direction(
         regions[rid.0 as usize].member_count += 1;
     }
 
-    let mut boundaries: BTreeMap<(String, String), (RegionId, RegionId, BoundaryStats)> =
-        BTreeMap::new();
+    let mut boundaries: FxHashMap<(String, String), (RegionId, RegionId, BoundaryStats)> =
+        FxHashMap::default();
     for src_idx in 0..unit_count {
         let src_rid = semantic.file_region[src_idx];
         let src_fid = FileId(src_idx as u32);
@@ -173,7 +172,8 @@ pub fn detect_unstable_dependency_direction(
         let first_source_fid = boundary
             .source_files
             .iter()
-            .next()
+            .min()
+            .copied()
             .expect("source_files is non-empty");
         candidates.push(DirectionCandidate {
             source_region: src_rid,
@@ -201,6 +201,7 @@ pub fn detect_unstable_dependency_direction(
             .total_cmp(&lhs.gap)
             .then_with(|| rhs.edges.cmp(&lhs.edges))
             .then_with(|| lhs.source_id.cmp(&rhs.source_id))
+            .then_with(|| lhs.target_id.cmp(&rhs.target_id))
     });
     candidates.truncate(MAXIMUM_DIRECTION_FINDINGS);
 
@@ -320,6 +321,8 @@ impl DirectionCandidate {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use pitlord_core::{Graph, Node, Relationship, Span};
 
     use super::*;

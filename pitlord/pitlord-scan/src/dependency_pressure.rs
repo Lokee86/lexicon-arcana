@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-
 use pitlord_core::{Disposition, Evidence, Finding, PitlordError, Scope, Severity, finding_id};
+use rustc_hash::FxHashSet;
 
 use crate::analyzer::{Analyzer, AnalyzerContext, AnalyzerMetadata};
 use crate::prepared::{
@@ -133,7 +132,7 @@ fn outgoing_boundary_regions(
     outgoing: &[FileId],
 ) -> usize {
     let source_region = prepared.dir_regions.file_region[source.0 as usize];
-    let mut regions = HashSet::new();
+    let mut regions = FxHashSet::default();
     for &target in outgoing {
         let target_region = prepared.dir_regions.file_region[target.0 as usize];
         if target_region != source_region {
