@@ -1,173 +1,168 @@
-# Warlock Toolchain (Lexicon + Arcana)
+# Warlock Toolchain
 
-**Deterministic repository intelligence, graph analysis, architecture policy, and documentation tooling for developers and coding agents.**
+[![Release](https://img.shields.io/github/v/release/Lokee86/warlock-toolchain?style=flat-square)](https://github.com/Lokee86/warlock-toolchain/releases/latest)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](LICENSE.md)
+[![Rust](https://img.shields.io/badge/rust-workspace-orange?style=flat-square)](Cargo.toml)
 
-This repository (`Lokee86/warlock-toolchain`) is the unified Apache 2.0 Rust Cargo workspace for the Warlock toolchain. It currently builds and ships **Lexicon** and **Arcana**, and is structured as a multi-crate workspace ready to host the upcoming Rust library + CLI ports of **Pitlord** (architecture policy and diagnosis) and **Archivist** (codemap and documentation governance, formerly Demon Docs).
+**Deterministic code intelligence, call graphs, and architecture linting for large repositories and coding agents.**
 
-Large repositories force humans and agents to repeatedly rediscover the same structure: where symbols live, what calls what, which files depend on a change, and where architectural boundaries actually sit. Lexicon + Arcana turns that work into reusable, queryable repository state.
+Stop grepping blind and burning context windows rediscovering how a codebase fits together. Warlock Toolchain compiles your repository once into immutable, content-addressed semantic facts and binary call graphs — then answers symbol, caller, blast-radius, and architectural health questions in milliseconds to seconds, locally, with zero cloud services or LLM calls.
 
-- **Lexicon** performs polyglot semantic analysis and publishes immutable facts about files, symbols, calls, dataflow, dependencies, and unresolved relationships.
-- **Arcana** provides a reusable deterministic graph engine and includes a repository-analysis layer that consumes verified Lexicon snapshots to publish queryable repository/call graphs with traversal, impact, paths, call chains, architecture summaries, and unresolved-reference queries.
+Three standalone Rust CLIs in one Apache 2.0 release:
 
-The pair is designed to augment direct source inspection, not replace it: use deterministic repository facts to find the right evidence faster, then inspect the source that owns the answer.
+| Tool | What it does |
+| --- | --- |
+| **`lexicon`** | Polyglot static analyzer across **13+ languages** + cross-stack HTTP/message/config linker. Publishes content-addressed facts into `.lexicon/` and serves instant `find`, `show`, `refs`, and `calls` lookups with automatic incremental refresh. |
+| **`arcana`** | Packed binary repository graph engine (`graph.arcana` + `repository.arcana`). Answers multi-hop traversal, transitive impact, shortest call paths, architecture communities, unresolved references, and serves coding agents over `arcana.query.v1` JSONL. |
+| **`pitlord`** | Structural & semantic architecture linter. Diagnoses dependency knots (SCCs), hub bottlenecks, blast radius, boundary bypasses, unstable dependency direction, swallowed errors, and unobserved async outcomes — with CI policy rules and baselines. |
 
-### Measured agent impact
+---
 
-On a frozen Detekt repository investigation, completion-bounded Lexicon + Arcana reduced an agent from **25 to 19 started inference/tool items**, **470.2s to 300.6s wall time**, **1.906M to 1.472M total input tokens**, and **195k to 113k fresh input tokens** relative to plain repository exploration while preserving accepted answer quality and grounding. These are task-specific measurements, not universal performance guarantees. See [Agent benchmark findings](docs/development/agent-benchmark-findings.md).
+## Why it matters (measured, not hand-waved)
 
-## Product model
+### Real-repo scale (`hermes-agent`: 13,585 Python files · 1.50M nodes · 3.33M edges · 6.77M facts)
 
-```text
-repository source
-    -> Lexicon
-       semantic facts + immutable .lexicon snapshot
-    -> Arcana
-       repository/call graph + immutable .arcana snapshot
-    -> humans, agents, Warlock, Pitlord, other consumers
-```
+| Operation | Measured wall time |
+| --- | ---: |
+| Cold full semantic index (`lexicon init`) | **114 s** *(mirror-free, zero repo copy)* |
+| Incremental no-op check (`lexicon scan`) | **0.43 s** |
+| Architecture community map (`pitlord inspect`) | **2.4 s** |
+| Full 12-analyzer architecture + semantic audit (`pitlord scan`) | **11.8 s** |
 
-Ordinary developer tools remain first-class alongside the analysis stack:
+### Coding-agent impact (Detekt investigation benchmark)
 
-```text
-source files + Git + ripgrep + IDE/file reads
-```
+On a frozen real-world investigation, giving a coding agent Lexicon + Arcana alongside standard file/grep tools cut:
 
-Lexicon and Arcana are not intended to replace direct source inspection. They provide semantic and structural information that is expensive or error-prone to rediscover repeatedly.
+- **−36% wall time** (`470.2 s` → `300.6 s`)
+- **−42% fresh input tokens** (`195k` → `113k`)
+- **−23% total input tokens** (`1.906M` → `1.472M`)
+- **−24% agent turns** (`25` → `19`)
 
-## Why the pair
+while preserving full answer quality and source grounding. *(Task-specific benchmark — see [Agent benchmark findings](docs/development/agent-benchmark-findings.md).)*
 
-Lexicon owns language semantics. Arcana owns graph semantics. Keeping those domains separate lets each remain deterministic, independently testable, independently usable, and replaceable without forcing consumers through one monolithic analysis runtime.
+---
 
-## Quick start
+## 60-Second Quick Start
 
-Build both **Lexicon** and **Arcana** from the root Cargo workspace (single Rust toolchain and unified `Cargo.lock`):
+### 1. Install
 
-```text
+**Pre-built binaries (Windows x86_64 & Linux x86_64):** download the latest bundle from [GitHub Releases](https://github.com/Lokee86/warlock-toolchain/releases/latest) (`lexicon`, `arcana`, `pitlord`, packaged language adapters, and the agent `SKILL.md` included).
+
+**Or build from source** (single Rust Cargo workspace):
+
+```bash
 cargo build --release --locked --workspace
 ```
 
-Initialize repository semantic state once:
+See the [installation guide](docs/reference/installation.md) for external adapter runtimes (`go-semantic`, `csharp`, `typescript`).
 
-```text
-target/release/lexicon init --repo /path/to/repository --adapters lexicon/adapters
-```
+### 2. Index a repository once
 
-Synchronize Arcana from the published Lexicon snapshot and register it for automatic updates after Lexicon publications:
+```bash
+# Extract semantic facts directly from your working tree (no repo mirroring)
+lexicon init --repo /path/to/repo
 
-```text
-target/release/arcana sync \
-  --lexicon /path/to/repository/.lexicon \
-  --state /path/to/repository/.arcana \
+# Compile the binary call/dependency graph and auto-sync after future scans
+arcana sync \
+  --lexicon /path/to/repo/.lexicon \
+  --state /path/to/repo/.arcana \
   --register
 ```
 
-Query symbols and direct relationships directly with automatic pre-query refresh (pass `--no-refresh` to read the existing snapshot without checking the working tree):
+### 3. Ask real questions immediately
 
-```text
-lexicon find ScanEngine --repo /path/to/repository --kind type
-lexicon show ScanEngine --repo /path/to/repository
-lexicon refs ScanEngine --repo /path/to/repository
-lexicon calls ScanEngine --repo /path/to/repository
+```bash
+# Instant symbol & one-hop call lookups (auto-refreshes changed files on read)
+lexicon find ScanEngine --repo /path/to/repo --kind type
+lexicon refs ScanEngine --repo /path/to/repo
+lexicon calls handle_request --repo /path/to/repo
+
+# See the real architectural communities & coupling knots in seconds
+pitlord inspect --repo /path/to/repo
+
+# Run structural + semantic architecture diagnostics
+pitlord scan --repo /path/to/repo --analyzers architecture,semantic
 ```
 
-Explicit manual scans remain available when desired:
+---
 
-```text
-lexicon scan --repo /path/to/repository
-```
+## Supported Languages
 
-See the [installation guide](docs/reference/installation.md) for full build and install details, including packaged external adapter runtimes (`go-semantic`, `csharp`, and `typescript`).
-
-For the day-to-day operator workflow, generated-state guidance, and troubleshooting, see the [Lexicon how-to](lexicon/docs/HOWTO.md) and [Arcana how-to](arcana/docs/HOWTO.md).
-
-## Lexicon
-
-Lexicon currently provides semantic adapters for major repository languages including Go, Rust, Python, Ruby, JavaScript/TypeScript, Svelte, GDScript, C/C++, C#, Java, Kotlin, LotusScript, and conservative generic fallback surfaces.
-
-Its stable responsibilities are:
-
-- normalized semantic facts;
-- immutable content-addressed fact objects;
-- atomic repository snapshots;
-- incremental analysis with deterministic fallback;
-- adapter/runtime validation;
-- direct export and consumer hooks.
-
-See [Lexicon documentation](lexicon/docs/README.md) and [Lexicon contracts](lexicon/spec/README.md).
-
-## Arcana
-
-Arcana is a reusable graph library plus a bundled repository-analysis application. Its domain-neutral core is usable independently of Lexicon; the repository layer in this repository maps Lexicon facts into that graph core and exposes the current repository-oriented CLI and protocol.
-
-Its stable graph-engine responsibilities are:
-
-- reusable `NodeId`, `EdgeKind`, `Edge`, and `GraphDataset` primitives;
-- packed forward/reverse graph storage;
-- immutable snapshots, overlays, and compaction;
-- symbol and file resolution;
-- neighbours and transitive impact;
-- bounded paths and shortest call chains;
-- unresolved-reference evidence;
-- operational-role and architecture summaries;
-- optional semantic graph entry points through an external OpenAI-compatible embedding endpoint.
-
-The bundled repository layer additionally owns Lexicon ingestion, repository facts/catalogues, repository snapshots, and the repository-oriented `arcana.query.v1` protocol. Other domains may consume Arcana's graph library directly without using those repository semantics. Reliquary is one such consumer: it uses Arcana graph primitives and traversal beneath its own memory/entity/observation domain model.
-
-The stable machine protocol identifier for the bundled repository layer is `arcana.query.v1`.
-
-See [Arcana documentation](arcana/docs/README.md) and [Lexicon integration contract](arcana/docs/LEXICON_CONTRACT.md).
-
-## Agent use
-
-The intended agent pattern is deliberately simple:
-
-1. use Lexicon facts to find semantic owners and language relationships;
-2. use Arcana only when a graph question is useful;
-3. inspect source directly for implementation authority;
-4. use Git/history only when historical evidence is actually required;
-5. stop once the requested conclusion is supported.
-
-The production `skills/lexicon-arcana/SKILL.md` ships in the combined bundle and is installed to supported agent skill roots. It uses normal `.lexicon/` and `.arcana/` state and contains no benchmark environment-variable or Grimoire dependency.
-
-## State
-
-| Directory | Owner | Status |
+| Surface | Engine | Semantics |
 | --- | --- | --- |
-| `.lexicon/` | Lexicon | Active |
-| `.arcana/` | Arcana | Active |
-| `.grimoire/` | Retired Grimoire layer | Migration/history only |
+| **Rust, Python, C/C++, Java, Kotlin, Ruby, GDScript, LotusScript** | Native Rust (in-process) | Declarations, imports/includes, inheritance, call resolution, dataflow, error handling, async outcomes |
+| **Go** | Native Rust + `go-semantic` helper | Full `go/packages` + SSA type-checked resolution |
+| **C#** | Native Rust + packaged Roslyn binary | Full Roslyn compiler symbol & call semantics |
+| **TypeScript, JavaScript, Svelte** | Native Rust + Node/TS bridge | TypeScript compiler-backed symbols, imports & calls |
+| **Cross-stack (`interstack`)** | Native Rust (built-in) | Links HTTP routes ↔ clients, message queues, CLI/process spawns, and shared config keys across languages |
+| **Generic fallback** | Native Rust | Conservative structural surface for other text/source files |
 
-Arcana records the exact Lexicon snapshot it consumed. Neither component mutates the other's private state.
+---
 
-## Repository identity
+## What Pitlord Catches
 
-The canonical source repository is `Lokee86/warlock-toolchain` (formerly `Lokee86/lexicon-arcana`). The active release surface is Lexicon + Arcana inside the root Rust Cargo workspace, which also serves as the monorepo home for upcoming Rust workspace ports of Pitlord and Archivist. Historical Grimoire ADRs, selected docs, evaluation fixtures, and benchmark artifacts are retained deliberately rather than deleted indiscriminately.
+Out of the box, `pitlord scan` runs **12 parallel deterministic analyzers** over your Arcana graph — no config required:
 
-Historical Grimoire benchmark results remain intentionally preserved.
+- **Architecture & coupling:** dependency pressure, dependency knots (strongly connected component cycles), dependency depth, unstable dependency direction, hub bottlenecks, transitive impact blast radius, boundary cohesion, boundary bypasses, symbol & cross-file intermediary bypasses.
+- **Semantic safety:** swallowed errors (`try`/`except` or error handlers that drop failures silently) and unobserved async/fallible outcomes.
+- **CI enforcement:** define explicit architectural rules with `pitlord check`, ratchet legacy debt with baselines, and run `pitlord docs` to catch documentation drift.
+
+---
+
+## Built for Coding Agents
+
+Warlock Toolchain is designed to **augment** direct source reading and `ripgrep`, never replace them:
+
+1. Use `lexicon find / show / refs / calls` to jump straight to semantic owners and callers (with automatic incremental refresh; pass `--no-refresh` to skip working-tree checks).
+2. Use `arcana` (`arcana.query.v1` JSONL protocol or `arcana query`) when you need multi-hop impact, shortest call chains, or architectural communities.
+3. Use `pitlord inspect / scan` before refactoring to see where the actual load-bearing boundaries and dependency knots sit.
+4. Read the owning source files directly to verify and edit.
+
+The release bundle ships [`skills/lexicon-arcana/SKILL.md`](skills/lexicon-arcana/SKILL.md), ready to drop into coding-agent skill directories.
+
+---
+
+## How It Fits Together
+
+```text
+your working tree (Git or non-Git)
+   │
+   ▼  lexicon init / scan       (racy-stat direct scan, zero repo duplication)
+.lexicon/                       content-addressed binary v2 facts + snapshots
+   │
+   ▼  arcana sync               (incremental overlays or packed rebuild)
+.arcana/                        binary graph.arcana + repository.arcana
+   │
+   ├─► lexicon find / refs / calls   (instant one-hop lookups)
+   ├─► arcana query / protocol       (multi-hop graph, impact, paths, agent JSONL)
+   └─► pitlord inspect / scan / check (architecture diagnosis & CI policy gating)
+```
+
+Each layer is **deterministic**, **immutable**, and **independently usable** — `lexicon` works standalone without `arcana`, and `arcana`'s graph core works independently of `lexicon`. Add `.lexicon/` and `.arcana/` to `.gitignore`; commit `.lexiconignore` when sharing repo-specific exclusions.
+
+---
 
 ## Development
 
-Run the full Rust workspace test suite from the repository root:
+```bash
+# Build all workspace crates (lexicon, lexicon-cli, arcana, pitlord-*)
+cargo build --release --locked --workspace
 
-```text
+# Run the full Rust workspace test suite
 cargo test --workspace --all-targets --locked
+
+# Run combined build, test, and packaging workflow
+python scripts/workflow.py test
 ```
 
-Individual component manifests remain directly targetable within the workspace (`--manifest-path lexicon/Cargo.toml`, `lexicon-cli/Cargo.toml`, `arcana/Cargo.toml`).
+---
 
-The root workflow builds, tests, installs, and packages the active toolchain components (`python scripts/workflow.py test`). The retired Grimoire runtime is absent from the active source tree and is not a build, test, install, or release dependency.
+## Documentation
 
-## Architecture
-
-- [ADR 0006 — Retire Grimoire and lead with Lexicon + Arcana](docs/decisions/0006-retire-grimoire-lead-with-lexicon-arcana.md)
-- [Component architecture](docs/architecture/components.md)
-- [Lexicon–Arcana analysis stack](docs/architecture/analysis-stack.md)
-- [System overview](docs/architecture/system-overview.md)
-- [Documentation index](docs/INDEX.md) — current L+A architecture/reference guidance and clearly marked historical Grimoire evidence
-- [Lexicon reference](docs/reference/lexicon.md) — transitional shared reference; component docs are authoritative
-- [Arcana reference](docs/reference/arcana.md) — transitional shared reference; component docs are authoritative
-- [Architecture decisions](docs/decisions/INDEX.md)
+- **Getting started:** [Installation](docs/reference/installation.md) · [Lexicon Reference](docs/reference/lexicon.md) · [Arcana Reference](docs/reference/arcana.md) · [Lexicon How-To](lexicon/docs/HOWTO.md) · [Arcana How-To](arcana/docs/HOWTO.md)
+- **Component docs:** [Lexicon Docs](lexicon/docs/README.md) · [Lexicon Spec Contracts](lexicon/spec/README.md) · [Arcana Docs](arcana/docs/README.md) · [Lexicon → Arcana Contract](arcana/docs/LEXICON_CONTRACT.md)
+- **Architecture & governance:** [Documentation Index](docs/INDEX.md) · [Component Architecture](docs/architecture/components.md) · [Analysis Stack](docs/architecture/analysis-stack.md) · [Architecture Decisions](docs/decisions/INDEX.md)
 
 ## License
 
-The source code and documentation are licensed under the [Apache License, Version 2.0](LICENSE.md). See [LICENSING.md](LICENSING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+Licensed under the [Apache License, Version 2.0](LICENSE.md). See [LICENSING.md](LICENSING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
