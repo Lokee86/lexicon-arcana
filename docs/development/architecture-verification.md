@@ -33,7 +33,7 @@ The current policy protects:
 
 ## Workflow integration
 
-`python scripts/workflow.py test` runs Pitlord before documentation and component tests. Pushes and pull requests run the same policy in `.github/workflows/documentation-standard.yml`.
+`python scripts/workflow.py test` runs the in-repo Rust Pitlord binary before documentation and component tests (including the `pitlord-*` workspace crate tests). Pushes and pull requests build `pitlord-cli` and run the same policy in `.github/workflows/documentation-standard.yml`.
 
 The root release workflow then builds only Lexicon + Arcana and verifies Arcana's required protocol capabilities before packaging.
 

@@ -27,13 +27,16 @@ def copy_file(source: Path, destination: Path) -> None:
     shutil.copy2(source, destination)
 
 
-def resolve_components(components: list[str]) -> list[str]:
+def resolve_components(components: list[str], source_bin: Path | None = None) -> list[str]:
     selected = list(dict.fromkeys(components))
     if not selected:
-        return ["lexicon", "arcana"]
-    allowed = {"lexicon", "arcana"}
+        defaults = ["lexicon", "arcana"]
+        if source_bin is not None and (source_bin / executable_name("pitlord")).is_file():
+            defaults.append("pitlord")
+        return defaults
+    allowed = {"lexicon", "arcana", "pitlord"}
     if any(component not in allowed for component in selected):
-        raise ValueError("components must contain only lexicon or arcana")
+        raise ValueError("components must contain only lexicon, arcana, or pitlord")
     return selected
 
 
@@ -46,7 +49,7 @@ def install(
     source = source.resolve()
     bin_dir = bin_dir.resolve()
     source_bin = source / "bin"
-    selected = resolve_components(components)
+    selected = resolve_components(components, source_bin)
     names = [executable_name(name) for name in selected]
     for name in names:
         if not (source_bin / name).is_file():
@@ -65,7 +68,7 @@ def install(
             shutil.rmtree(destination)
         shutil.copytree(adapters, destination)
 
-    if set(selected) == {"lexicon", "arcana"}:
+    if {"lexicon", "arcana"}.issubset(selected):
         skill = source / "skills" / "lexicon-arcana" / "SKILL.md"
         if not skill.is_file():
             raise FileNotFoundError(f"combined bundle is missing {skill}")
@@ -87,9 +90,9 @@ def main() -> int:
     parser.add_argument(
         "--component",
         action="append",
-        choices=("lexicon", "arcana"),
+        choices=("lexicon", "arcana", "pitlord"),
         dest="components",
-        help="component to install; repeatable; defaults to Lexicon + Arcana",
+        help="component to install; repeatable; defaults to bundled components",
     )
     parser.add_argument(
         "--skills-dir",

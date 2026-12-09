@@ -35,7 +35,7 @@ class WorkflowSmokeTests(unittest.TestCase):
             (build / "skills" / "lexicon-arcana" / "SKILL.md").write_text(
                 "---\nname: lexicon-arcana\n---\n", encoding="utf-8"
             )
-            for name in ("lexicon.exe", "arcana.exe"):
+            for name in ("lexicon.exe", "arcana.exe", "pitlord.exe"):
                 (build / "bin" / name).write_bytes(name.encode())
 
             release_root = workflow.package_artifacts(
@@ -44,7 +44,7 @@ class WorkflowSmokeTests(unittest.TestCase):
             checksum_text = (release_root / "SHA256SUMS.txt").read_bytes()
             self.assertNotIn(b"\r", checksum_text)
             archives = sorted(release_root.glob("*.zip"))
-            self.assertEqual(len(archives), 3)
+            self.assertEqual(len(archives), 4)
             for line in checksum_text.decode().splitlines():
                 digest, _, name = line.partition("  ")
                 self.assertEqual(digest, hashlib.sha256((release_root / name).read_bytes()).hexdigest())
@@ -54,6 +54,7 @@ class WorkflowSmokeTests(unittest.TestCase):
                 names = archive.namelist()
                 self.assertIn("bin/lexicon.exe", names)
                 self.assertIn("bin/arcana.exe", names)
+                self.assertIn("bin/pitlord.exe", names)
                 self.assertIn("adapters/python/adapter.py", names)
                 self.assertIn("adapters/go-semantic/lexicon-go-semantic.exe", names)
                 self.assertNotIn("adapters/go/lexicon-go.exe", names)
@@ -71,6 +72,7 @@ class WorkflowSmokeTests(unittest.TestCase):
             bundle_installer.install(extracted, installed, [], [skills])
             self.assertTrue((installed / "lexicon.exe").is_file())
             self.assertTrue((installed / "arcana.exe").is_file())
+            self.assertTrue((installed / "pitlord.exe").is_file())
             self.assertTrue((installed / "adapters" / "python" / "adapter.py").is_file())
             self.assertTrue(
                 (installed / "adapters" / "go-semantic" / "lexicon-go-semantic.exe").is_file()
@@ -159,7 +161,7 @@ class WorkflowSmokeTests(unittest.TestCase):
         adapters.assert_called_once()
         protocol.assert_called_once()
         sync.assert_called_once_with(protocol.call_args.args[0])
-        versions.assert_called_once_with(mock.ANY, "benchmark-test", ["lexicon", "arcana"])
+        versions.assert_called_once_with(mock.ANY, "benchmark-test", ["lexicon", "arcana", "pitlord"])
         commands = [call.args[0] for call in run.call_args_list]
         joined = [" ".join(str(part) for part in command) for command in commands]
         self.assertTrue(any("lexicon-cli" in command and "cargo" in command for command in joined))
@@ -179,7 +181,7 @@ class WorkflowSmokeTests(unittest.TestCase):
                 mock.patch.object(workflow, "run", side_effect=record):
             workflow.test()
 
-        self.assertEqual(len(calls), 10)
+        self.assertEqual(len(calls), 11)
         self.assertEqual(calls[0][0], ["pitlord", "validate", "--policy", "tools/pitlord/policy.json"])
         self.assertEqual(calls[2][0], [str(workflow.sys.executable), "scripts/check_docs.py"])
         self.assertEqual(calls[3][1], workflow.ROOT / "lexicon" / "adapters" / "go-semantic")
@@ -190,6 +192,7 @@ class WorkflowSmokeTests(unittest.TestCase):
         self.assertIn("lexicon/Cargo.toml", " ".join(calls[7][0]).replace("\\", "/"))
         self.assertIn("lexicon-cli/Cargo.toml", " ".join(calls[8][0]).replace("\\", "/"))
         self.assertIn("arcana/Cargo.toml", " ".join(calls[9][0]).replace("\\", "/"))
+        self.assertIn("pitlord-cli", " ".join(calls[10][0]))
         for _, _, environment in calls:
             self.assertEqual(environment["GOMAXPROCS"], "1")
             self.assertEqual(environment["CARGO_BUILD_JOBS"], "1")

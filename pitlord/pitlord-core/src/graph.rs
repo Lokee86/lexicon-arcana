@@ -61,33 +61,47 @@ pub struct LoadOptions {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CommunityPath {
     pub path: String,
-    pub count: usize,
+    pub node_count: usize,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ArchitectureCommunity {
-    pub id: String,
-    pub size: usize,
-    pub internal_edges: usize,
-    pub external_edges: usize,
+    pub community_id: u32,
+    pub node_count: usize,
+    pub edge_count: usize,
     #[serde(default, deserialize_with = "deserialize_null_default")]
-    pub top_paths: Vec<CommunityPath>,
+    pub relation_counts: BTreeMap<String, usize>,
     #[serde(default, deserialize_with = "deserialize_null_default")]
-    pub sample_nodes: Vec<Node>,
+    pub incoming_boundary_counts: BTreeMap<String, usize>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub outgoing_boundary_counts: BTreeMap<String, usize>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub kind_counts: BTreeMap<String, usize>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub paths: Vec<CommunityPath>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub representative_nodes: Vec<Node>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ArchitectureSummary {
-    #[serde(default, deserialize_with = "deserialize_null_default")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub path_prefix: String,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub relations: Vec<String>,
-    pub min_community_size: usize,
-    pub total_nodes: usize,
-    pub total_edges: usize,
+    pub node_count: usize,
+    pub internal_edge_count: usize,
+    pub boundary_edge_count: usize,
+    pub component_count: usize,
     pub community_count: usize,
     pub returned: usize,
     pub truncated: bool,
+    pub min_community_size: usize,
+    pub excluded_node_count: usize,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub communities: Vec<ArchitectureCommunity>,
 }

@@ -584,22 +584,28 @@ mod tests {
         let summary = ArchitectureSummary {
             path_prefix: "src".to_owned(),
             relations: vec!["calls".to_owned(), "imports".to_owned()],
-            min_community_size: 2,
-            total_nodes: 10,
-            total_edges: 7,
+            node_count: 10,
+            internal_edge_count: 7,
+            boundary_edge_count: 3,
+            component_count: 2,
             community_count: 2,
             returned: 1,
             truncated: true,
+            min_community_size: 2,
+            excluded_node_count: 0,
             communities: vec![ArchitectureCommunity {
-                id: "c1".to_owned(),
-                size: 5,
-                internal_edges: 4,
-                external_edges: 3,
-                top_paths: vec![CommunityPath {
+                community_id: 1,
+                node_count: 5,
+                edge_count: 4,
+                relation_counts: std::collections::BTreeMap::new(),
+                incoming_boundary_counts: std::collections::BTreeMap::new(),
+                outgoing_boundary_counts: std::collections::BTreeMap::new(),
+                kind_counts: std::collections::BTreeMap::new(),
+                paths: vec![CommunityPath {
                     path: "api".to_owned(),
-                    count: 5,
+                    node_count: 5,
                 }],
-                sample_nodes: vec![Node {
+                representative_nodes: vec![Node {
                     name: "CreateUser".to_owned(),
                     path: "api/user.go".to_owned(),
                     ..Node::default()
@@ -610,7 +616,9 @@ mod tests {
         let mut inspect_text = Vec::new();
         write_architecture_text(&mut inspect_text, &summary).unwrap();
         let text = String::from_utf8(inspect_text).unwrap();
-        assert!(text.contains("Architecture: 10 nodes, 7 edges, 2 communities (1 returned)."));
+        assert!(text.contains(
+            "Architecture: 10 nodes, 7 internal edges, 3 boundary edges, 2 communities (1 returned)."
+        ));
         assert!(text.contains("Path prefix: src"));
         assert!(text.contains("Relations: calls, imports"));
         assert!(text.contains("Paths: api (5)"));
@@ -620,7 +628,7 @@ mod tests {
         let mut inspect_json = Vec::new();
         write_architecture_json(&mut inspect_json, &summary).unwrap();
         let inspect_val: Value = serde_json::from_slice(&inspect_json).unwrap();
-        assert_eq!(inspect_val["total_nodes"], 10);
+        assert_eq!(inspect_val["node_count"], 10);
 
         let doc_report = DocReport {
             schema: DOC_REPORT_SCHEMA.to_owned(),

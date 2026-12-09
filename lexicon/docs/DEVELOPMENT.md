@@ -187,4 +187,4 @@ See [Release packaging](RELEASE_PACKAGING.md) and the shared [installation guide
 
 The presence of a legacy Go or external adapter source tree does not by itself make that path the current product owner. Use [Rust migration](RUST_MIGRATION.md) and the current source tree to determine ownership.
 
-`lexicon`, `lexicon-cli`, and `arcana` share the root Cargo workspace (`Cargo.toml` and `Cargo.lock`), emitting Cargo build artifacts under the repository root `target/` directory while `lexicon/adapters/rust` remains an excluded standalone adapter crate.
+`lexicon`, `lexicon-cli`, `arcana`, and the `pitlord/*` crates share the root Cargo workspace (`Cargo.toml` and `Cargo.lock`), emitting Cargo build artifacts under the repository root `target/` directory while `lexicon/adapters/rust` remains an excluded standalone adapter crate. `scripts/workflow.py` builds, tests, and packages `lexicon`, `arcana`, and `pitlord` together.
