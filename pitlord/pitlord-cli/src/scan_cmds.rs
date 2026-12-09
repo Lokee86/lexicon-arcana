@@ -11,7 +11,7 @@ use pitlord_calibrate::{
 };
 use pitlord_core::{GraphSource, InspectOptions, PitlordError};
 use pitlord_docguard::{
-    CodemapProvider, ChangeDetector, DdocsCliProvider, GitCliChangeDetector, load_code_files,
+    ChangeDetector, CodemapProvider, DdocsCliProvider, GitCliChangeDetector, load_code_files,
 };
 use pitlord_scan::{
     Analyzer, AnalyzerGroup, AnalyzerRegistry, ScanEngine, ScanInput, analyzers_require_graph,
@@ -34,7 +34,11 @@ pub fn run_scan(
         .map(split_comma_list)
         .unwrap_or_default();
     let format = parsed.get_or("format", "text");
-    let jobs = parsed.positive_usize("jobs", 1)?;
+    let default_jobs = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .clamp(1, 8);
+    let jobs = parsed.positive_usize("jobs", default_jobs)?;
     let _arcana = parsed.opt_non_empty("arcana");
     let timeout = parse_go_duration(&parsed.get_or("timeout", "4m"))?;
 

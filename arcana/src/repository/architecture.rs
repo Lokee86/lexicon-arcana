@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 
 use crate::repository_store::RepositoryStoreReadError;
@@ -203,7 +203,6 @@ struct CommunityData {
     relation_counts: BTreeMap<&'static str, usize>,
     incoming_boundary_counts: BTreeMap<&'static str, usize>,
     outgoing_boundary_counts: BTreeMap<&'static str, usize>,
-    degrees: BTreeMap<NodeId, usize>,
 }
 
 impl RepositoryQuerySnapshot {
@@ -237,9 +236,14 @@ impl RepositoryQuerySnapshot {
                 .map_err(ArchitectureSummaryError::InvalidPathQuery)?,
             None => (0..self.graph().node_count()).map(NodeId).collect(),
         };
-        let selected_set = selected.iter().copied().collect::<BTreeSet<_>>();
         let graph_size = self.graph().node_count() as usize;
-        let mut adjacency = vec![BTreeSet::new(); graph_size];
+        let mut selected_mask = vec![false; graph_size];
+        for &id in &selected {
+            if (id.0 as usize) < graph_size {
+                selected_mask[id.0 as usize] = true;
+            }
+        }
+        let mut adjacency: Vec<Vec<NodeId>> = vec![Vec::new(); graph_size];
         let mut internal_edges = Vec::new();
         let mut boundary_events = Vec::new();
 
@@ -255,9 +259,9 @@ impl RepositoryQuerySnapshot {
                     continue;
                 }
                 let target = neighbor.node;
-                if selected_set.contains(&target) {
-                    adjacency[source.0 as usize].insert(target);
-                    adjacency[target.0 as usize].insert(*source);
+                if selected_mask[target.0 as usize] {
+                    adjacency[source.0 as usize].push(target);
+                    adjacency[target.0 as usize].push(*source);
                     internal_edges.push((*source, target, relation));
                 } else {
                     boundary_events.push((*source, Direction::Forward, relation));
@@ -274,7 +278,7 @@ impl RepositoryQuerySnapshot {
                 if !relation_mask.contains(&relation) {
                     continue;
                 }
-                if !selected_set.contains(&neighbor.node) {
+                if !selected_mask[neighbor.node.0 as usize] {
                     boundary_events.push((*source, Direction::Reverse, relation));
                 }
             }
@@ -282,6 +286,7 @@ impl RepositoryQuerySnapshot {
 
         let (components, component_of) = connected_components(&selected, &adjacency, graph_size);
         let component_count = components.len();
+        let mut degrees = vec![0usize; graph_size];
         let mut communities = components
             .into_iter()
             .map(|nodes| CommunityData {
@@ -290,7 +295,6 @@ impl RepositoryQuerySnapshot {
                 relation_counts: BTreeMap::new(),
                 incoming_boundary_counts: BTreeMap::new(),
                 outgoing_boundary_counts: BTreeMap::new(),
-                degrees: BTreeMap::new(),
             })
             .collect::<Vec<_>>();
 
@@ -303,9 +307,9 @@ impl RepositoryQuerySnapshot {
                 .relation_counts
                 .entry(relation.as_str())
                 .or_default() += 1;
-            *community.degrees.entry(*source).or_default() += 1;
+            degrees[source.0 as usize] += 1;
             if target != source {
-                *community.degrees.entry(*target).or_default() += 1;
+                degrees[target.0 as usize] += 1;
             }
         }
 
@@ -341,11 +345,24 @@ impl RepositoryQuerySnapshot {
 
         let community_count = communities.len();
         let limit = bounded_result_limit(options.limit);
-        let summaries = communities
-            .into_iter()
-            .take(limit)
-            .map(|community| build_community(self, community))
-            .collect::<Result<Vec<_>, ArchitectureSummaryError>>()?;
+        let top: Vec<CommunityData> = communities.into_iter().take(limit).collect();
+        let total_top_nodes: usize = top.iter().map(|c| c.nodes.len()).sum();
+        let mut all_top_ids = Vec::with_capacity(total_top_nodes);
+        for community in &top {
+            all_top_ids.extend_from_slice(&community.nodes);
+        }
+        let all_kinds_and_paths = self
+            .load_node_kinds_and_paths(&all_top_ids)
+            .map_err(ArchitectureSummaryError::Store)?;
+
+        let mut offset = 0usize;
+        let mut summaries = Vec::with_capacity(top.len());
+        for community in top {
+            let len = community.nodes.len();
+            let slice = &all_kinds_and_paths[offset..offset + len];
+            offset += len;
+            summaries.push(build_community(self, community, &degrees, slice)?);
+        }
         let returned = summaries.len();
 
         Ok(RepositoryArchitectureSummary {
@@ -367,7 +384,7 @@ impl RepositoryQuerySnapshot {
 
 fn connected_components(
     selected: &[NodeId],
-    adjacency: &[BTreeSet<NodeId>],
+    adjacency: &[Vec<NodeId>],
     graph_size: usize,
 ) -> (Vec<Vec<NodeId>>, Vec<Option<usize>>) {
     let mut component_of = vec![None; graph_size];
@@ -398,30 +415,22 @@ fn connected_components(
 fn build_community(
     snapshot: &RepositoryQuerySnapshot,
     community: CommunityData,
+    degrees: &[usize],
+    kinds_and_paths: &[(&'static str, String)],
 ) -> Result<RepositoryArchitectureCommunity, ArchitectureSummaryError> {
     let mut representatives = community.nodes.clone();
     representatives.sort_unstable_by(|left, right| {
-        community
-            .degrees
-            .get(right)
-            .copied()
-            .unwrap_or(0)
-            .cmp(&community.degrees.get(left).copied().unwrap_or(0))
+        degrees[right.0 as usize]
+            .cmp(&degrees[left.0 as usize])
             .then(left.cmp(right))
     });
     representatives.truncate(REPRESENTATIVE_LIMIT);
 
     let mut kind_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut path_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for node in &community.nodes {
-        let entry = snapshot
-            .entry(*node)
-            .map_err(ArchitectureSummaryError::Store)?
-            .expect("community nodes originate from the catalogue");
-        *kind_counts.entry(entry.fact.kind.as_str()).or_default() += 1;
-        *path_counts
-            .entry(parent_path(&entry.fact.path).to_owned())
-            .or_default() += 1;
+    for (kind, path) in kinds_and_paths {
+        *kind_counts.entry(*kind).or_default() += 1;
+        *path_counts.entry(parent_path(path).to_owned()).or_default() += 1;
     }
     let mut paths = path_counts
         .into_iter()
@@ -434,15 +443,9 @@ fn build_community(
             .then(left.path.cmp(&right.path))
     });
 
-    let representative_nodes = representatives
-        .into_iter()
-        .map(|node| {
-            Ok(snapshot
-                .entry(node)
-                .map_err(ArchitectureSummaryError::Store)?
-                .expect("representative node"))
-        })
-        .collect::<Result<Vec<_>, ArchitectureSummaryError>>()?;
+    let representative_nodes = snapshot
+        .load_entries(&representatives)
+        .map_err(ArchitectureSummaryError::Store)?;
 
     Ok(RepositoryArchitectureCommunity {
         community_id: community.nodes[0].0,

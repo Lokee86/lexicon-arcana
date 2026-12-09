@@ -181,3 +181,55 @@ fn query_indexes_scans_and_metadata_match_the_canonical_catalogue() {
     );
     cleanup(&[&path]);
 }
+
+#[test]
+fn bulk_load_entries_and_kinds_match_single_entry_reads() {
+    use crate::repository::{NodeFact, NodeKind, RepositoryFacts, SourceSpan};
+
+    let path = temp_path("reader-file-bulk-load");
+    let mut facts = RepositoryFacts::default();
+    for index in 0_u64..300 {
+        let file_path = format!("src/mod_{:03}.py", index % 20);
+        facts.nodes.push(NodeFact {
+            key: NodeKey::from_u64(index + 1),
+            external_identity: None,
+            kind: if index % 3 == 0 {
+                NodeKind::Function
+            } else {
+                NodeKind::Method
+            },
+            path: file_path.clone(),
+            name: format!("sym_{index}"),
+            qualified_name: format!("mod_{}.sym_{index}", index % 20),
+            content_id: None,
+            span: Some(SourceSpan {
+                path: file_path,
+                start_line: (index as u32) + 1,
+                start_column: 1,
+                end_line: (index as u32) + 2,
+                end_column: 10,
+            }),
+        });
+    }
+    write_repository_store(&path, &facts).unwrap();
+
+    let mut file = RepositoryStoreFile::open(&path).unwrap();
+    let ids: Vec<NodeId> = (0..file.node_count()).map(NodeId).collect();
+    assert!(ids.len() >= 256);
+
+    let single: Vec<_> = ids
+        .iter()
+        .map(|&id| file.entry(id).unwrap().unwrap())
+        .collect();
+    let bulk = file.load_entries(&ids).unwrap();
+    assert_eq!(bulk, single);
+
+    let kinds_and_paths = file.load_node_kinds_and_paths(&ids).unwrap();
+    let expected_kp: Vec<_> = single
+        .iter()
+        .map(|entry| (entry.fact.kind.as_str(), entry.fact.path.clone()))
+        .collect();
+    assert_eq!(kinds_and_paths, expected_kp);
+
+    cleanup(&[&path]);
+}

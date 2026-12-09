@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pitlord_core::path::posix_clean;
 use pitlord_core::{
@@ -103,7 +103,9 @@ impl AnalyzerRegistry {
                 Arc::new(crate::unstable_dependency_direction::UnstableDependencyDirectionAnalyzer),
                 Arc::new(crate::boundary_bypass::BoundaryBypassAnalyzer),
                 Arc::new(crate::symbol_intermediary_bypass::SymbolIntermediaryBypassAnalyzer),
-                Arc::new(crate::cross_file_intermediary_bypass::CrossFileIntermediaryBypassAnalyzer),
+                Arc::new(
+                    crate::cross_file_intermediary_bypass::CrossFileIntermediaryBypassAnalyzer,
+                ),
                 Arc::new(crate::boundary_cohesion::BoundaryCohesionAnalyzer),
                 Arc::new(crate::hub_bottleneck::HubBottleneckAnalyzer),
                 Arc::new(crate::impact_blast_radius::ImpactBlastRadiusAnalyzer),
@@ -179,9 +181,8 @@ impl AnalyzerRegistry {
     }
 
     pub fn all_analyzers(&self) -> Vec<Arc<dyn Analyzer>> {
-        let mut out = Vec::with_capacity(
-            self.architecture.len() + self.semantic.len() + self.clippy.len(),
-        );
+        let mut out =
+            Vec::with_capacity(self.architecture.len() + self.semantic.len() + self.clippy.len());
         out.extend(self.architecture.iter().cloned());
         out.extend(self.semantic.iter().cloned());
         out.extend(self.clippy.iter().cloned());
@@ -190,10 +191,9 @@ impl AnalyzerRegistry {
 
     pub fn analyzer(&self, id: &str) -> Result<Arc<dyn Analyzer>, PitlordError> {
         let trimmed = id.trim();
-        self.by_id
-            .get(trimmed)
-            .cloned()
-            .ok_or_else(|| PitlordError::invalid(format!("unknown built-in analyzer \"{trimmed}\"")))
+        self.by_id.get(trimmed).cloned().ok_or_else(|| {
+            PitlordError::invalid(format!("unknown built-in analyzer \"{trimmed}\""))
+        })
     }
 
     pub fn resolve_groups(&self, spec: &str) -> Result<Vec<Arc<dyn Analyzer>>, PitlordError> {
@@ -262,6 +262,9 @@ impl<'a> ScanEngine<'a> {
         validate_analyzer_list(&analyzers)?;
         let guard_set = selected_guard_analyzers(&input.guard_analyzers, &analyzers)?;
 
+        let perf_enabled =
+            std::env::var_os("PITLORD_PERF").is_some_and(|v| v != "0" && !v.is_empty());
+        let load_started = perf_enabled.then(Instant::now);
         let graph = if analyzers_require_graph(&analyzers) {
             if input.snapshot_path.to_string_lossy().trim().is_empty() {
                 return Err(PitlordError::invalid("Arcana snapshot is required"));
@@ -278,12 +281,28 @@ impl<'a> ScanEngine<'a> {
         } else {
             Graph::default()
         };
+        if let Some(started) = load_started {
+            eprintln!(
+                "[pitlord-perf] stage=load_graph elapsed_ms={:.3} sources={} relationships={}",
+                started.elapsed().as_secs_f64() * 1000.0,
+                graph.sources.len(),
+                graph.relationships,
+            );
+        }
 
+        let prep_started = perf_enabled.then(Instant::now);
         let prepared = if analyzers_require_prepared_graph(&analyzers) {
             Some(PreparedScanGraph::build(&graph))
         } else {
             None
         };
+        if let Some(started) = prep_started {
+            eprintln!(
+                "[pitlord-perf] stage=prepared_graph elapsed_ms={:.3} jobs={}",
+                started.elapsed().as_secs_f64() * 1000.0,
+                input.jobs,
+            );
+        }
 
         let ctx = AnalyzerContext {
             graph: &graph,
@@ -294,7 +313,7 @@ impl<'a> ScanEngine<'a> {
             timeout: input.timeout,
         };
 
-        let findings = execute_analyzers(&analyzers, &ctx, input.jobs)?;
+        let findings = execute_analyzers(&analyzers, &ctx, input.jobs, perf_enabled)?;
         let result = finalize_scan_result(ScanResult {
             schema: SCAN_SCHEMA.to_owned(),
             scope: Scope {
@@ -331,6 +350,7 @@ fn execute_analyzers(
     analyzers: &[Arc<dyn Analyzer>],
     ctx: &AnalyzerContext<'_>,
     jobs: usize,
+    perf_enabled: bool,
 ) -> Result<Vec<Finding>, PitlordError> {
     if analyzers.is_empty() {
         return Ok(Vec::new());
@@ -338,15 +358,23 @@ fn execute_analyzers(
     if jobs <= 1 || analyzers.len() <= 1 {
         let mut findings = Vec::new();
         for analyzer in analyzers {
-            findings.extend(execute_single_analyzer(analyzer.as_ref(), ctx)?);
+            let (id, elapsed, items) = execute_single_analyzer(analyzer.as_ref(), ctx)?;
+            if perf_enabled {
+                eprintln!(
+                    "[pitlord-perf] stage=analyzer.{id} elapsed_ms={:.3} findings={}",
+                    elapsed.as_secs_f64() * 1000.0,
+                    items.len(),
+                );
+            }
+            findings.extend(items);
         }
         return Ok(findings);
     }
 
+    type SlotOutcome = Result<(String, Duration, Vec<Finding>), PitlordError>;
     let worker_count = jobs.min(analyzers.len());
     let next_idx = AtomicUsize::new(0);
-    let slots: Vec<OnceLock<Result<Vec<Finding>, PitlordError>>> =
-        (0..analyzers.len()).map(|_| OnceLock::new()).collect();
+    let slots: Vec<OnceLock<SlotOutcome>> = (0..analyzers.len()).map(|_| OnceLock::new()).collect();
 
     std::thread::scope(|scope| {
         for _ in 0..worker_count {
@@ -368,7 +396,15 @@ fn execute_analyzers(
         let res = slot
             .into_inner()
             .expect("worker thread must populate every analyzer slot");
-        findings.extend(res?);
+        let (id, elapsed, items) = res?;
+        if perf_enabled {
+            eprintln!(
+                "[pitlord-perf] stage=analyzer.{id} elapsed_ms={:.3} findings={}",
+                elapsed.as_secs_f64() * 1000.0,
+                items.len(),
+            );
+        }
+        findings.extend(items);
     }
     Ok(findings)
 }
@@ -376,7 +412,8 @@ fn execute_analyzers(
 fn execute_single_analyzer(
     analyzer: &dyn Analyzer,
     ctx: &AnalyzerContext<'_>,
-) -> Result<Vec<Finding>, PitlordError> {
+) -> Result<(String, Duration, Vec<Finding>), PitlordError> {
+    let started = Instant::now();
     let mut metadata = analyzer.metadata();
     metadata.id = metadata.id.trim().to_owned();
     validate_analyzer_capabilities(&metadata, ctx.graph)?;
@@ -386,7 +423,7 @@ fn execute_single_analyzer(
     for finding in &mut findings {
         normalize_analyzer_finding(finding, &metadata);
     }
-    Ok(findings)
+    Ok((metadata.id, started.elapsed(), findings))
 }
 
 fn wrap_analyzer_error(id: &str, err: PitlordError) -> PitlordError {
@@ -613,7 +650,10 @@ mod tests {
         assert!(registry.analyzer("dependency-depth").is_ok());
 
         let err = registry.analyzer("missing-analyzer").unwrap_err();
-        assert_eq!(err.to_string(), "unknown built-in analyzer \"missing-analyzer\"");
+        assert_eq!(
+            err.to_string(),
+            "unknown built-in analyzer \"missing-analyzer\""
+        );
 
         let dup_group = registry
             .resolve_groups("architecture, architecture")
@@ -647,7 +687,9 @@ mod tests {
             },
             Vec::new(),
         );
-        let dup_id = registry.register(AnalyzerGroup::Clippy, clippy).unwrap_err();
+        let dup_id = registry
+            .register(AnalyzerGroup::Clippy, clippy)
+            .unwrap_err();
         assert_eq!(dup_id.to_string(), "duplicate scan analyzer \"clippy\"");
         assert_eq!(registry.resolve_groups("clippy").unwrap().len(), 1);
         assert_eq!(registry.resolve_groups("semantic").unwrap().len(), 2);
@@ -907,15 +949,18 @@ mod tests {
             });
         }
         let mut add = |src: usize, dst: usize, rel: &str| {
-            outgoing.entry((src + 1) as u32).or_default().push(Relationship {
-                relation: rel.to_owned(),
-                node: Node {
-                    node_id: (dst + 1) as u32,
-                    kind: "file".to_owned(),
-                    path: files[dst].to_owned(),
-                    ..Default::default()
-                },
-            });
+            outgoing
+                .entry((src + 1) as u32)
+                .or_default()
+                .push(Relationship {
+                    relation: rel.to_owned(),
+                    node: Node {
+                        node_id: (dst + 1) as u32,
+                        kind: "file".to_owned(),
+                        path: files[dst].to_owned(),
+                        ..Default::default()
+                    },
+                });
         };
         // Serial depth chain across 0..5.
         for i in 0..5 {
@@ -1093,13 +1138,29 @@ mod tests {
         }
 
         // 3-region knot across reg_01, reg_02, reg_03.
-        add_edge(1 * FILES_PER_REGION + 5, 2 * FILES_PER_REGION + 5, "imports");
-        add_edge(2 * FILES_PER_REGION + 5, 3 * FILES_PER_REGION + 5, "imports");
-        add_edge(3 * FILES_PER_REGION + 5, 1 * FILES_PER_REGION + 5, "imports");
+        add_edge(
+            1 * FILES_PER_REGION + 5,
+            2 * FILES_PER_REGION + 5,
+            "imports",
+        );
+        add_edge(
+            2 * FILES_PER_REGION + 5,
+            3 * FILES_PER_REGION + 5,
+            "imports",
+        );
+        add_edge(
+            3 * FILES_PER_REGION + 5,
+            1 * FILES_PER_REGION + 5,
+            "imports",
+        );
 
         // 6-hop dominant depth chain across reg_04..reg_09.
         for r in 4..9 {
-            add_edge(r * FILES_PER_REGION + 20, (r + 1) * FILES_PER_REGION + 20, "calls");
+            add_edge(
+                r * FILES_PER_REGION + 20,
+                (r + 1) * FILES_PER_REGION + 20,
+                "calls",
+            );
         }
 
         // Boundary bypass: peers in reg_02 -> gateway (reg_01/file_01) -> target (reg_03/file_01),

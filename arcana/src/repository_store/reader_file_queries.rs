@@ -218,6 +218,141 @@ impl RepositoryStoreFile {
             fact: self.materialize_node_record(record)?,
         }))
     }
+    pub fn load_entries(
+        &mut self,
+        ids: &[NodeId],
+    ) -> Result<Vec<CatalogueEntry>, RepositoryStoreReadError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let node_count = self.node_count();
+        for &id in ids {
+            if id.0 >= node_count {
+                return Err(RepositoryStoreReadError::InvalidNodeId(id.0));
+            }
+        }
+        if ids.len() < 256 {
+            let mut out = Vec::with_capacity(ids.len());
+            for &id in ids {
+                let record = self.node_record(id.0)?;
+                out.push(CatalogueEntry {
+                    node_id: id,
+                    fact: self.materialize_node_record(record)?,
+                });
+            }
+            return Ok(out);
+        }
+
+        let nodes_buf = self.read_section_bytes(SectionKind::Nodes)?;
+        let strings_buf = self.read_section_bytes(SectionKind::Strings)?;
+        let string_count = self.header.section(SectionKind::Strings).record_count;
+
+        let workers = std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(1)
+            .clamp(1, 8);
+        if workers == 1 || ids.len() < 16_384 {
+            decode_entries_slice(ids, &nodes_buf, &strings_buf, string_count)
+        } else {
+            let chunk_size = ids.len().div_ceil(workers);
+            std::thread::scope(|scope| {
+                let handles = ids
+                    .chunks(chunk_size)
+                    .map(|chunk| {
+                        let nodes_ref = nodes_buf.as_slice();
+                        let strings_ref = strings_buf.as_slice();
+                        scope.spawn(move || {
+                            decode_entries_slice(chunk, nodes_ref, strings_ref, string_count)
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let mut out = Vec::with_capacity(ids.len());
+                for handle in handles {
+                    let part = handle
+                        .join()
+                        .map_err(|_| RepositoryStoreReadError::InvalidOwnership)??;
+                    out.extend(part);
+                }
+                Ok(out)
+            })
+        }
+    }
+    pub fn load_node_kinds_and_paths(
+        &mut self,
+        ids: &[NodeId],
+    ) -> Result<Vec<(&'static str, String)>, RepositoryStoreReadError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let node_count = self.node_count();
+        for &id in ids {
+            if id.0 >= node_count {
+                return Err(RepositoryStoreReadError::InvalidNodeId(id.0));
+            }
+        }
+        if ids.len() < 256 {
+            let mut out = Vec::with_capacity(ids.len());
+            for &id in ids {
+                let record = self.node_record(id.0)?;
+                let kind = super::format::node_kind_from_code(record.kind_code)
+                    .ok_or(super::StoreFormatError::InvalidNodeKind(record.kind_code))?;
+                let path = self.string(record.path)?;
+                out.push((kind.as_str(), path));
+            }
+            return Ok(out);
+        }
+
+        let nodes_buf = self.read_section_bytes(SectionKind::Nodes)?;
+        let strings_buf = self.read_section_bytes(SectionKind::Strings)?;
+        let string_count = self.header.section(SectionKind::Strings).record_count;
+        let workers = std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(1)
+            .clamp(1, 8);
+        if workers == 1 || ids.len() < 16_384 {
+            decode_kinds_and_paths_slice(ids, &nodes_buf, &strings_buf, string_count)
+        } else {
+            let chunk_size = ids.len().div_ceil(workers);
+            std::thread::scope(|scope| {
+                let handles = ids
+                    .chunks(chunk_size)
+                    .map(|chunk| {
+                        let nodes_ref = nodes_buf.as_slice();
+                        let strings_ref = strings_buf.as_slice();
+                        scope.spawn(move || {
+                            decode_kinds_and_paths_slice(
+                                chunk,
+                                nodes_ref,
+                                strings_ref,
+                                string_count,
+                            )
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let mut out = Vec::with_capacity(ids.len());
+                for handle in handles {
+                    let part = handle
+                        .join()
+                        .map_err(|_| RepositoryStoreReadError::InvalidOwnership)??;
+                    out.extend(part);
+                }
+                Ok(out)
+            })
+        }
+    }
+    fn read_section_bytes(
+        &mut self,
+        kind: SectionKind,
+    ) -> Result<Vec<u8>, RepositoryStoreReadError> {
+        use std::io::{Read, Seek, SeekFrom};
+        let descriptor = self.header.section(kind);
+        let len = usize::try_from(descriptor.byte_len)
+            .map_err(|_| super::StoreFormatError::SizeOverflow)?;
+        let mut buf = vec![0_u8; len];
+        self.file.seek(SeekFrom::Start(descriptor.offset))?;
+        self.file.read_exact(&mut buf)?;
+        Ok(buf)
+    }
     pub fn unresolved(
         &mut self,
         index: u64,
@@ -349,4 +484,143 @@ impl RepositoryStoreFile {
         }
         Ok(low)
     }
+}
+
+fn decode_string_from_buf(
+    strings_buf: &[u8],
+    string_count: u64,
+    id: super::StringId,
+) -> Result<String, RepositoryStoreReadError> {
+    use super::format::{
+        STRING_ENTRY_LENGTH_OFFSET, STRING_ENTRY_OFFSET_OFFSET, STRING_INDEX_RECORD_LEN,
+    };
+    use super::record_io::{get_u32, get_u64};
+    if id == super::StringId::ABSENT {
+        return Err(super::StoreFormatError::AbsentString.into());
+    }
+    if u64::from(id.0) >= string_count {
+        return Err(super::StoreFormatError::InvalidStringId(id.0).into());
+    }
+    let index_len = usize::try_from(
+        string_count
+            .checked_mul(STRING_INDEX_RECORD_LEN)
+            .ok_or(super::StoreFormatError::SizeOverflow)?,
+    )
+    .map_err(|_| super::StoreFormatError::SizeOverflow)?;
+    let entry_offset = usize::try_from(u64::from(id.0) * STRING_INDEX_RECORD_LEN)
+        .map_err(|_| super::StoreFormatError::SizeOverflow)?;
+    let entry_end = entry_offset
+        .checked_add(STRING_INDEX_RECORD_LEN as usize)
+        .filter(|end| *end <= index_len && *end <= strings_buf.len())
+        .ok_or(super::StoreFormatError::MalformedStringTable)?;
+    let entry = &strings_buf[entry_offset..entry_end];
+    if get_u32(entry, 12) != 0 {
+        return Err(super::StoreFormatError::MalformedStringTable.into());
+    }
+    let blob_offset = usize::try_from(get_u64(entry, STRING_ENTRY_OFFSET_OFFSET))
+        .map_err(|_| super::StoreFormatError::SizeOverflow)?;
+    let len = get_u32(entry, STRING_ENTRY_LENGTH_OFFSET) as usize;
+    let start = index_len
+        .checked_add(blob_offset)
+        .ok_or(super::StoreFormatError::SizeOverflow)?;
+    let end = start
+        .checked_add(len)
+        .filter(|end| *end <= strings_buf.len())
+        .ok_or(super::StoreFormatError::MalformedStringTable)?;
+    std::str::from_utf8(&strings_buf[start..end])
+        .map(str::to_owned)
+        .map_err(|_| super::StoreFormatError::InvalidUtf8.into())
+}
+
+fn decode_entries_slice(
+    ids: &[NodeId],
+    nodes_buf: &[u8],
+    strings_buf: &[u8],
+    string_count: u64,
+) -> Result<Vec<CatalogueEntry>, RepositoryStoreReadError> {
+    use super::format::{NODE_RECORD_LEN, node_kind_from_code};
+    use crate::repository::{NodeFact, SourceSpan};
+    let rec_len = NODE_RECORD_LEN as usize;
+    let mut out = Vec::with_capacity(ids.len());
+    for &id in ids {
+        let start = (id.0 as usize)
+            .checked_mul(rec_len)
+            .ok_or(RepositoryStoreReadError::InvalidNodeId(id.0))?;
+        let end = start
+            .checked_add(rec_len)
+            .filter(|end| *end <= nodes_buf.len())
+            .ok_or(RepositoryStoreReadError::InvalidNodeId(id.0))?;
+        let bytes: &[u8; NODE_RECORD_LEN as usize] = nodes_buf[start..end]
+            .try_into()
+            .map_err(|_| RepositoryStoreReadError::InvalidNodeId(id.0))?;
+        let record = super::CompactNodeRecord::decode(bytes)?;
+        let kind = node_kind_from_code(record.kind_code)
+            .ok_or(super::StoreFormatError::InvalidNodeKind(record.kind_code))?;
+        let path = decode_string_from_buf(strings_buf, string_count, record.path)?;
+        let name = decode_string_from_buf(strings_buf, string_count, record.name)?;
+        let qualified_name =
+            decode_string_from_buf(strings_buf, string_count, record.qualified_name)?;
+        let span = match record.span {
+            Some(span) => {
+                let span_path = if span.path == record.path {
+                    path.clone()
+                } else {
+                    decode_string_from_buf(strings_buf, string_count, span.path)?
+                };
+                Some(SourceSpan {
+                    path: span_path,
+                    start_line: span.start_line,
+                    start_column: span.start_column,
+                    end_line: span.end_line,
+                    end_column: span.end_column,
+                })
+            }
+            None => None,
+        };
+        out.push(CatalogueEntry {
+            node_id: id,
+            fact: NodeFact {
+                key: record.key,
+                external_identity: record
+                    .external_identity
+                    .map(|identity| identity.canonical_string()),
+                kind,
+                path,
+                name,
+                qualified_name,
+                content_id: record.content_id,
+                span,
+            },
+        });
+    }
+    Ok(out)
+}
+
+fn decode_kinds_and_paths_slice(
+    ids: &[NodeId],
+    nodes_buf: &[u8],
+    strings_buf: &[u8],
+    string_count: u64,
+) -> Result<Vec<(&'static str, String)>, RepositoryStoreReadError> {
+    use super::format::{NODE_RECORD_LEN, node_kind_from_code};
+    let rec_len = NODE_RECORD_LEN as usize;
+    let mut out = Vec::with_capacity(ids.len());
+    for &id in ids {
+        let start = (id.0 as usize)
+            .checked_mul(rec_len)
+            .ok_or(RepositoryStoreReadError::InvalidNodeId(id.0))?;
+        let end = start
+            .checked_add(rec_len)
+            .filter(|end| *end <= nodes_buf.len())
+            .ok_or(RepositoryStoreReadError::InvalidNodeId(id.0))?;
+        let bytes: &[u8; NODE_RECORD_LEN as usize] = nodes_buf[start..end]
+            .try_into()
+            .map_err(|_| RepositoryStoreReadError::InvalidNodeId(id.0))?;
+        let record = super::CompactNodeRecord::decode(bytes)?;
+        let kind = node_kind_from_code(record.kind_code)
+            .ok_or(super::StoreFormatError::InvalidNodeKind(record.kind_code))?;
+        let path = decode_string_from_buf(strings_buf, string_count, record.path)?;
+        out.push((kind.as_str(), path));
+    }
+    Ok(out)
 }

@@ -146,6 +146,22 @@ impl RepositoryQuerySnapshot {
     pub fn entry(&self, id: NodeId) -> Result<Option<CatalogueEntry>, RepositoryStoreReadError> {
         self.store.borrow_mut().entry(id)
     }
+    pub fn load_entries(
+        &self,
+        ids: &[NodeId],
+    ) -> Result<Vec<CatalogueEntry>, RepositoryStoreReadError> {
+        self.store.borrow_mut().load_entries(ids)
+    }
+    pub fn load_all_entries(&self) -> Result<Vec<CatalogueEntry>, RepositoryStoreReadError> {
+        let ids: Vec<NodeId> = (0..self.manifest.node_count).map(NodeId).collect();
+        self.store.borrow_mut().load_entries(&ids)
+    }
+    pub(crate) fn load_node_kinds_and_paths(
+        &self,
+        ids: &[NodeId],
+    ) -> Result<Vec<(&'static str, String)>, RepositoryStoreReadError> {
+        self.store.borrow_mut().load_node_kinds_and_paths(ids)
+    }
     pub fn node_id(&self, key: NodeKey) -> Result<Option<NodeId>, RepositoryStoreReadError> {
         self.store.borrow_mut().node_id(key)
     }

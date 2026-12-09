@@ -53,7 +53,7 @@ Current coverage contains two independently usable analysis products plus shared
 
 ## Interactive query runtime
 
-`arcana/src/repository/repository_query_snapshot.rs`, `repository_store/reader_file_queries.rs`, and `repository_store/search_scratch.rs` own immutable query generations, persisted index reads, bounded scans, and temporary search scratch. Canonical contracts are [Repository snapshots](../../arcana/docs/repository-snapshots.md), [Arcana architecture](../../arcana/docs/ARCHITECTURE.md), and [Arcana development](../../arcana/docs/DEVELOPMENT.md). Workspace owns downstream child-process session reuse.
+`arcana/src/repository/repository_query_snapshot.rs`, `arcana/src/repository/architecture.rs`, `repository_store/reader_file_queries.rs`, and `repository_store/search_scratch.rs` own immutable query generations, persisted index reads, bulk section-buffered node entry loading (`load_entries` / `load_node_kinds_and_paths`), bounded scans, and temporary search scratch. Canonical contracts are [Repository snapshots](../../arcana/docs/repository-snapshots.md), [Arcana architecture](../../arcana/docs/ARCHITECTURE.md), and [Arcana development](../../arcana/docs/DEVELOPMENT.md). Workspace owns downstream child-process session reuse.
 
 ## Code map
 
