@@ -68,26 +68,26 @@ For bounded semantic lookups directly against the published snapshot, use `lexic
   CURRENT
   LOCK
   PENDING
+  source-state-v1
+  interstack-proofs/
+  lookup-index/
   consumers/
   consumer-state/
   objects/
   snapshots/
-  repo/
-    .git/
-    source/
 ```
 
 `.lexicon/` is generated Lexicon state and should normally be ignored by the source repository. A repository-root `.lexiconignore` is different: it is authored repository configuration and may be committed when its exclusions are shared project policy.
 
-`CURRENT` names the published immutable snapshot. Readers resolve it and then read the referenced manifest and objects. They do not depend on the mutable private source mirror.
+`CURRENT` names the published immutable snapshot. Readers resolve it and then read the referenced manifest and objects. `source-state-v1` tracks racy-stat-guarded file stamps and SHA-256 content hashes directly against the working tree without duplicating source files into `.lexicon/repo/` (legacy `.lexicon/repo/` mirrors upgrade cleanly on the next scan).
 
 ## Scan lifecycle
 
 A normal scan:
 
 1. resolves the repository and configuration;
-2. mirrors relevant source into Lexicon-owned private state;
-3. calculates source/configuration changes;
+2. scans the relevant working tree against `.lexicon/source-state-v1` (skipping racy-stat-verified clean files and hashing changed candidates in parallel);
+3. calculates source/configuration changes (`A`/`M`/`D`/`R100`);
 4. selects complete or safely scoped analysis;
 5. executes the registered native Rust and external language adapters;
 6. validates and materializes immutable fact objects;
