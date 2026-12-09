@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = [
+    "lexicon",
+    "lexicon-cli",
+    "arcana",
+]
+# Standalone rust adapter has its own edition-2021 manifest and lockfile for adapter packaging.
+exclude = [
+    "lexicon/adapters/rust",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/Lokee86/warlock-toolchain"
+homepage = "https://github.com/Lokee86/warlock-toolchain"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

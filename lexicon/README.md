@@ -176,4 +176,4 @@ Lexicon is independently usable and shares the `lexicon-arcana` repository with 
 
 ## License
 
-Lexicon is available under the [PolyForm Shield License 1.0.0](LICENSE). Competing products and services require a separate commercial license. See the repository root [LICENSING.md](../LICENSING.md).
+Lexicon is licensed under the [Apache License, Version 2.0](LICENSE). See the repository root [LICENSING.md](../LICENSING.md).

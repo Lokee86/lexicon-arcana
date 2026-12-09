@@ -1,6 +1,6 @@
 # Lexicon Rust adapter
 
-This directory contains a self-contained Rust CLI that emits deterministic Lexicon facts v1 JSONL for Cargo repositories and workspaces.
+This directory contains a self-contained Rust CLI (with its own `[workspace]` table and `Cargo.lock`, intentionally isolated from the root Warlock Cargo workspace) that emits deterministic Lexicon facts v1 JSONL for Cargo repositories and workspaces.
 
 ## Usage
 

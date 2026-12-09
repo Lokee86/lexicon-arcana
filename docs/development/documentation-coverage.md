@@ -59,6 +59,7 @@ Current coverage contains two independently usable analysis products plus shared
 
 | Concern | Primary implementation | Related verification |
 | --- | --- | --- |
+| Root Cargo workspace and licensing | `Cargo.toml`, `Cargo.lock`, `LICENSE.md`, `LICENSING.md`, `CONTRIBUTING.md` | `cargo test --workspace --all-targets --locked` |
 | Shared documentation policy | `.standards/docs_policy/`, `docs-standard*.json` | documentation-standard CI and `scripts/check_docs.py` |
 | Architecture policy | `tools/pitlord/policy.json`, `tools/pitlord/repository.json` | Pitlord validation/check in root workflow and CI |
 | Release composition and installed L+A skill | `scripts/workflow.py`, `scripts/install.py`, `skills/lexicon-arcana/SKILL.md` | `scripts/test_workflow.py` and Pitlord policy |

@@ -1,6 +1,8 @@
-# Lexicon + Arcana
+# Warlock Toolchain (Lexicon + Arcana)
 
-**Deterministic repository intelligence for developers and coding agents.**
+**Deterministic repository intelligence, graph analysis, architecture policy, and documentation tooling for developers and coding agents.**
+
+This repository (`Lokee86/warlock-toolchain`) is the unified Apache 2.0 Rust Cargo workspace for the Warlock toolchain. It currently builds and ships **Lexicon** and **Arcana**, and is structured as a multi-crate workspace ready to host the upcoming Rust library + CLI ports of **Pitlord** (architecture policy and diagnosis) and **Archivist** (codemap and documentation governance, formerly Demon Docs).
 
 Large repositories force humans and agents to repeatedly rediscover the same structure: where symbols live, what calls what, which files depend on a change, and where architectural boundaries actually sit. Lexicon + Arcana turns that work into reusable, queryable repository state.
 
@@ -38,23 +40,22 @@ Lexicon owns language semantics. Arcana owns graph semantics. Keeping those doma
 
 ## Quick start
 
-Build both **Lexicon** and **Arcana** with Cargo (single Rust toolchain):
+Build both **Lexicon** and **Arcana** from the root Cargo workspace (single Rust toolchain and unified `Cargo.lock`):
 
 ```text
-cargo build --release --locked --manifest-path lexicon-cli/Cargo.toml
-cargo build --release --locked --manifest-path arcana/Cargo.toml
+cargo build --release --locked --workspace
 ```
 
 Initialize repository semantic state once:
 
 ```text
-lexicon-cli/target/release/lexicon init --repo /path/to/repository --adapters lexicon/adapters
+target/release/lexicon init --repo /path/to/repository --adapters lexicon/adapters
 ```
 
 Synchronize Arcana from the published Lexicon snapshot and register it for automatic updates after Lexicon publications:
 
 ```text
-arcana/target/release/arcana sync \
+target/release/arcana sync \
   --lexicon /path/to/repository/.lexicon \
   --state /path/to/repository/.arcana \
   --register
@@ -140,21 +141,21 @@ Arcana records the exact Lexicon snapshot it consumed. Neither component mutates
 
 ## Repository identity
 
-The canonical source repository is `Lokee86/lexicon-arcana`. The active architecture and release surface are Lexicon + Arcana. Historical Grimoire ADRs, selected docs, evaluation fixtures, and benchmark artifacts are retained deliberately rather than deleted indiscriminately.
+The canonical source repository is `Lokee86/warlock-toolchain` (formerly `Lokee86/lexicon-arcana`). The active release surface is Lexicon + Arcana inside the root Rust Cargo workspace, which also serves as the monorepo home for upcoming Rust workspace ports of Pitlord and Archivist. Historical Grimoire ADRs, selected docs, evaluation fixtures, and benchmark artifacts are retained deliberately rather than deleted indiscriminately.
 
 Historical Grimoire benchmark results remain intentionally preserved.
 
 ## Development
 
-Current component-owned verification lives under the component roots:
+Run the full Rust workspace test suite from the repository root:
 
 ```text
-cargo test --all-targets --locked --manifest-path lexicon/Cargo.toml
-cargo test --all-targets --locked --manifest-path lexicon-cli/Cargo.toml
-cargo test --all-targets --locked --manifest-path arcana/Cargo.toml
+cargo test --workspace --all-targets --locked
 ```
 
-The root workflow builds, tests, installs, and packages only Lexicon + Arcana. The retired Grimoire runtime is absent from the active source tree and is not a build, test, install, or release dependency.
+Individual component manifests remain directly targetable within the workspace (`--manifest-path lexicon/Cargo.toml`, `lexicon-cli/Cargo.toml`, `arcana/Cargo.toml`).
+
+The root workflow builds, tests, installs, and packages the active toolchain components (`python scripts/workflow.py test`). The retired Grimoire runtime is absent from the active source tree and is not a build, test, install, or release dependency.
 
 ## Architecture
 
@@ -169,4 +170,4 @@ The root workflow builds, tests, installs, and packages only Lexicon + Arcana. T
 
 ## License
 
-The source is available under the repository's [PolyForm Shield License 1.0.0](LICENSE.md). Competing products and services require a separate commercial license. See [LICENSING.md](LICENSING.md).
+The source code and documentation are licensed under the [Apache License, Version 2.0](LICENSE.md). See [LICENSING.md](LICENSING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).

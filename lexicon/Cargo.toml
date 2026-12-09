@@ -1,7 +1,9 @@
 [package]
 name = "lexicon"
-version = "0.2.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Deterministic repository semantic-analysis library"
 publish = false
 
@@ -29,5 +31,5 @@ tree-sitter-ruby = "0.23"
 tree-sitter-rust = "=0.23.2"
 toml = "0.8"
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

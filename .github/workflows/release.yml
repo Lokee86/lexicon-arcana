@@ -94,5 +94,5 @@ jobs:
           if gh release view "${TAG}" --repo "${GH_REPO}" >/dev/null 2>&1; then
             gh release upload "${TAG}" dist/* --repo "${GH_REPO}" --clobber
           else
-            gh release create "${TAG}" dist/* --repo "${GH_REPO}" --title "Lexicon + Arcana ${VERSION}" --generate-notes
+            gh release create "${TAG}" dist/* --repo "${GH_REPO}" --title "Warlock Toolchain ${VERSION}" --generate-notes
           fi

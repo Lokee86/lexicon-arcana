@@ -152,7 +152,7 @@ def build(
             release_env,
         )
         copy_file(
-            ROOT / "lexicon-cli" / "target" / "release" / executable_name("lexicon"),
+            ROOT / "target" / "release" / executable_name("lexicon"),
             bin_dir / executable_name("lexicon"),
         )
         package_lexicon_adapters(output, cargo, jobs, build_env)
@@ -162,7 +162,7 @@ def build(
             [cargo, "build", "--jobs", str(jobs), "--release", "--locked", "--manifest-path", str(ROOT / "arcana" / "Cargo.toml")],
             ROOT, release_env,
         )
-        copy_file(ROOT / "arcana" / "target" / "release" / executable_name("arcana"), bin_dir / executable_name("arcana"))
+        copy_file(ROOT / "target" / "release" / executable_name("arcana"), bin_dir / executable_name("arcana"))
         verify_arcana_protocol(output)
 
     if set(selected) == {"lexicon", "arcana"}:

@@ -1,7 +1,9 @@
 [package]
 name = "lexicon-cli"
-version = "0.2.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Command-line host for the Lexicon library"
 publish = false
 
@@ -19,5 +21,5 @@ humantime = "2"
 lexicon = { path = "../lexicon" }
 serde_json = "1"
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

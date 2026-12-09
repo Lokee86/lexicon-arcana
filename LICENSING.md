@@ -2,46 +2,21 @@
 
 ## Current source license
 
-Beginning with the commit after `pre-shield-2026-08-04`, original Grimoire source code and documentation are offered under the [PolyForm Shield License 1.0.0](LICENSE.md).
+Original source code and documentation in the **Warlock Toolchain** (`Lokee86/warlock-toolchain`) — including Lexicon, Arcana, and upcoming workspace components (Pitlord, Archivist) — are licensed under the [Apache License, Version 2.0](LICENSE.md).
 
-Required Notice: Copyright 2026 Brian Fernstrom (https://github.com/Lokee86)
+Copyright 2026 Brian Fernstrom (<https://github.com/Lokee86>)
 
-Licensor Line of Business: Continuity AI memory and archival systems; Warlock repository intelligence, documentation automation, architecture governance, language analysis, and related developer tools.
+Under the Apache License 2.0, you may use, modify, redistribute, and build commercial or open-source products on top of this software, subject to the license's notice, attribution, and patent terms.
 
-The public license permits use, modification, and redistribution for noncompeting purposes under its terms. It does not permit providing a product or service that competes with this software or another product the licensor provides using it.
+## Historical licensing notes
 
-## Earlier versions
-
-The tag `pre-shield-2026-08-04` identifies the repository state immediately before this transition:
-
-`6be757a15d14ca4d4025e351ff22bcf832c44640`
-
-No repository-wide root license was published for Grimoire before this transition. Historical bundled Arcana and Lexicon source retains the MIT or Apache terms included with those historical versions.
-
-## Common permitted uses
-
-Subject to the complete license terms, examples generally include:
-
-- internal personal or organizational use;
-- security review, evaluation, research, and testing;
-- private modification for internal workflows;
-- integrations and complementary tools that are not marketed or provided as practical substitutes;
-- redistribution that preserves the license terms and required notices and remains for a permitted purpose.
-
-These examples explain intent but do not replace the license text.
-
-## Commercial licensing
-
-A separate written commercial license is required for competing products or services. Commercial agreements are also available for hosted, OEM, embedded, private-label, redistribution, support, indemnity, or other uses that need rights beyond the public license.
-
-Licensing inquiries should be directed to the repository owner through <https://github.com/Lokee86>.
+- Versions published between `pre-shield-2026-08-04` and the Apache 2.0 transition commit were offered under the PolyForm Shield License 1.0.0. As sole copyright holder, the author has relicensed the active repository to Apache License 2.0.
+- Historical tags and commits retain the license notices present at those revisions.
 
 ## Third-party material
 
-Third-party dependencies and separately distributed external components retain their own licenses. Historical license files remain available through Git history and the pre-transition tag.
-
-Third-party material remains governed by its own license terms. Nothing in the PolyForm Shield license reduces rights granted by those third-party licenses or removes their notice requirements.
+Third-party dependencies and separately distributed external components retain their own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attribution and notices.
 
 ## Contributions
 
-Issue reports and design proposals are welcome. Code or documentation contributions are not accepted unless the contributor first signs a separate written contributor agreement approved by the licensor. That agreement must preserve the ability to distribute the project under both public and commercial licenses.
+Contributions (issues, design proposals, code, and documentation) are welcome under the standard inbound = outbound terms of Apache License 2.0 Section 5: unless explicitly stated otherwise, any contribution intentionally submitted for inclusion in this repository is licensed under the Apache License 2.0 without any additional terms or separate contributor license agreement.
