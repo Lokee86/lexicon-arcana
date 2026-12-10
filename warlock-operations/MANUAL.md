@@ -1,4 +1,4 @@
-# Warlock 0.3.2
+# Warlock 0.4.0
 
 Use Lexicon to locate declarations and direct relationships, Arcana to traverse the verified repository graph, and Pitlord to diagnose architecture and evaluate policies.
 

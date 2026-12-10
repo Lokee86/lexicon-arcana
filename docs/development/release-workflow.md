@@ -155,14 +155,14 @@ Archives use sorted entries and fixed timestamps for deterministic packaging. Lo
 
 ## GitHub release workflow
 
-`.github/workflows/release.yml` builds combined bundles on version tags or manual dispatch (default `0.3.2`). The matrix runs natively on Windows and Linux x86-64, macOS Apple Silicon (`darwin-aarch64`), and macOS Intel (`darwin-x86_64`). It checks out only this repository, installs Go 1.26 (for `lexicon/adapters/go-semantic/`), .NET 8 SDK (for `lexicon/adapters/csharp/`), Node 22 (for `lexicon/adapters/typescript/`), and Rust (for `lexicon`, `arcana`, `pitlord`, and `warlock-mcp`), runs the same root release workflow, and uploads `lexicon-arcana-bundle-*` artifacts.
+`.github/workflows/release.yml` builds combined bundles on version tags or manual dispatch (default `0.4.0`). The matrix runs natively on Windows and Linux x86-64, macOS Apple Silicon (`darwin-aarch64`), and macOS Intel (`darwin-x86_64`). It checks out only this repository, installs Go 1.26 (for `lexicon/adapters/go-semantic/`), .NET 8 SDK (for `lexicon/adapters/csharp/`), Node 22 (for `lexicon/adapters/typescript/`), and Rust (for `lexicon`, `arcana`, `pitlord`, and `warlock-mcp`), runs the same root release workflow, and uploads `lexicon-arcana-bundle-*` artifacts.
 
-The build verifies the Warlock MCP executable and runs the stdio contract fixture. The macOS jobs also extract the ZIP and exercise the Lexicon, Arcana, and Pitlord entry points before uploading it. The publish job attaches the ZIPs and a combined SHA-256 manifest to the GitHub release.
+The build verifies the Warlock MCP executable and runs the stdio contract fixture. The macOS jobs extract the ZIP and exercise the Lexicon, Arcana, Pitlord, and Warlock MCP entry points before uploading it. Historical artifact-only builds exercise Warlock MCP when the tagged bundle includes it. The publish job attaches the ZIPs and a combined SHA-256 manifest to the GitHub release.
 
 Set the optional `artifact_tag` input to build from an existing version tag without publishing.
 
 ```bash
-gh workflow run release.yml -f artifact_tag=v0.3.2
+gh workflow run release.yml -f artifact_tag=v0.4.0
 ```
 
 GitHub releases are titled `Warlock Toolchain <version>`.
@@ -177,7 +177,8 @@ Before external publication:
 4. exercise `arcana --version`;
 5. run a representative Lexicon scan;
 6. synchronize Arcana from the resulting Lexicon snapshot and run a bounded protocol query;
-7. confirm `skills/lexicon-arcana/SKILL.md` is present in the combined bundle and is installed byte-identically to a selected skill root.
+7. exercise `warlock-mcp --version` from the combined bundle;
+8. confirm `skills/lexicon-arcana/SKILL.md` is present in the combined bundle and is installed byte-identically to a selected skill root.
 
 ## Code map
 

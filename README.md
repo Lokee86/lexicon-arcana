@@ -120,6 +120,8 @@ Warlock Toolchain is designed to **augment** direct source reading and `ripgrep`
 
 The release bundle ships [`skills/lexicon-arcana/SKILL.md`](skills/lexicon-arcana/SKILL.md), ready to drop into coding-agent skill directories.
 
+Warlock v0.4.0 bundles include the local stdio server with 58 repository tools. [Configure Warlock MCP](docs/reference/warlock-mcp.md)
+
 ---
 
 ## How It Fits Together

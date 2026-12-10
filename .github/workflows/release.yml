@@ -8,7 +8,7 @@ on:
       version:
         description: Release version without the leading v
         required: true
-        default: "0.3.2"
+        default: "0.4.0"
         type: string
       artifact_tag:
         description: Existing version tag to build as artifacts without publishing
@@ -77,12 +77,18 @@ jobs:
         working-directory: source
         env:
           BUNDLE: ${{ steps.release.outputs.archive }}
+          ARTIFACT_TAG: ${{ inputs.artifact_tag }}
         run: |
           unpacked="$(mktemp -d)"
           unzip -q "$BUNDLE" -d "$unpacked"
           "$unpacked/bin/lexicon" version
           "$unpacked/bin/arcana" --version
           "$unpacked/bin/pitlord" version
+          if [[ -z "$ARTIFACT_TAG" || -f "$unpacked/bin/warlock-mcp" ]]; then
+            actual="$("$unpacked/bin/warlock-mcp" --version)"
+            echo "$actual"
+            [[ "$actual" == "warlock-mcp $(cat "$unpacked/VERSION")" ]]
+          fi
       - uses: actions/upload-artifact@v6
         with:
           name: lexicon-arcana-${{ matrix.target }}

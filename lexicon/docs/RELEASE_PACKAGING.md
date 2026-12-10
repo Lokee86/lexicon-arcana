@@ -4,11 +4,11 @@ Parent index: [Lexicon Documentation](README.md)
 
 ## Purpose
 
-Define the Lexicon build, bundle, installation, runtime-asset, and release-verification path for the `0.2.0` Rust release.
+Define the Lexicon build, bundle, installation, runtime assets, and release checks for Warlock releases.
 
 ## Overview
 
-The shared root workflow builds the native Rust `lexicon-cli` executable (`0.2.0`) and packages the remaining external adapter runtime assets (`go-semantic`, `csharp`, and `typescript`). Legacy Go application binaries (`cmd/lexicon`), legacy Go adapters (`c-family`, `gdscript`, `generic`, `java`, `kotlin`, `lotusscript`), and JDK packaging helpers (`java_release.py`, `bootstrap_jdk.py`) were retired in `0.2.0`.
+The shared root workflow builds the native Rust `lexicon-cli` executable and packages the remaining external adapter runtime assets (`go-semantic`, `csharp`, and `typescript`). Legacy Go application binaries (`cmd/lexicon`), legacy Go adapters (`c-family`, `gdscript`, `generic`, `java`, `kotlin`, `lotusscript`), and JDK packaging helpers (`java_release.py`, `bootstrap_jdk.py`) were retired in `0.2.0`.
 
 ## Build
 
@@ -18,7 +18,7 @@ From the shared repository root, build Lexicon only:
 python scripts/workflow.py build --version <version> --component lexicon
 ```
 
-Build Lexicon + Arcana:
+Build the combined Warlock bundle:
 
 ```text
 python scripts/workflow.py build --version <version>
@@ -31,6 +31,8 @@ build/
   bin/
     lexicon
     arcana       # combined build
+    pitlord      # combined build
+    warlock-mcp  # combined build
   adapters/      # Lexicon runtime adapter assets
   skills/        # combined build
   LICENSE.md
@@ -48,9 +50,9 @@ Create tested release archives and SHA-256 checksums with:
 python scripts/workflow.py release --version <version>
 ```
 
-The release directory contains independent Lexicon and Arcana archives plus a combined `lexicon-arcana-bundle-<version>-<platform>-<arch>.zip`.
+The release directory contains independent Lexicon, Arcana, and Pitlord archives plus a combined `lexicon-arcana-bundle-<version>-<platform>-<arch>.zip`.
 
-The combined bundle contains `bin/`, Lexicon `adapters/`, the production Lexicon + Arcana agent skill, `install.py`, legal files, and `VERSION`.
+The combined bundle includes the four commands under `bin/`, Lexicon `adapters/`, the Lexicon + Arcana agent skill, `install.py`, legal files, and `VERSION`. The bundled MCP server uses the same Lexicon adapters. [Warlock MCP setup](../../docs/reference/warlock-mcp.md)
 
 ## Installation
 
