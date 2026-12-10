@@ -226,7 +226,9 @@ impl SourceState {
                 continue;
             }
             #[cfg(not(windows))]
-            if relative.to_string_lossy().contains('\\') {
+            if relative.to_string_lossy().contains('\\')
+                || ancestor_dir_has_backslash_entry(&repository, &relative)
+            {
                 force_full_scan = true;
             }
             let normalized = relative.to_string_lossy().replace('\\', "/");
@@ -246,11 +248,6 @@ impl SourceState {
                         force_full_scan = true;
                         continue;
                     }
-                    #[cfg(not(windows))]
-                    if ancestor_dir_has_backslash_entry(&repository, &ancestor_rel) {
-                        force_full_scan = true;
-                        continue;
-                    }
                     remove_entry_or_subtree(&mut entries, &ancestor_norm);
                     continue;
                 }
@@ -263,11 +260,6 @@ impl SourceState {
             let metadata = match fs::symlink_metadata(&full) {
                 Ok(meta) => meta,
                 Err(error) if is_missing_path_error(&error) => {
-                    #[cfg(not(windows))]
-                    if ancestor_dir_has_backslash_entry(&repository, &relative) {
-                        force_full_scan = true;
-                        continue;
-                    }
                     remove_entry_or_subtree(&mut entries, &normalized);
                     continue;
                 }
@@ -775,6 +767,12 @@ fn symlink_escapes_root(link_path: &Path, repository: &Path, canonical_root: &Pa
             let Ok(target) = fs::read_link(link_path) else {
                 return true;
             };
+            if target
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+            {
+                return true;
+            }
             let lexical = if target.is_absolute() {
                 let cleaned = crate::config::clean_path(&target);
                 if let Ok(rel) = cleaned.strip_prefix(canonical_root) {
@@ -1315,6 +1313,16 @@ mod tests {
         assert_eq!(targeted_top.state.entries, full_top.state.entries);
         assert!(targeted_top.state.entries.contains_key("pkg/sub/b.py"));
 
+        // Replacing pkg with an unsupported regular file while literal pkg\sub survives must
+        // also fall back rather than pruning pkg\sub/b.py.
+        fs::write(repo.join("pkg"), "not a dir\n").unwrap();
+        let targeted_file =
+            SourceState::scan_paths(&repo, &both.state, &[PathBuf::from("pkg")]).unwrap();
+        let full_file = SourceState::scan(&repo, Some(&both.state)).unwrap();
+        assert_eq!(targeted_file.state.entries, full_file.state.entries);
+        assert!(targeted_file.state.entries.contains_key("pkg/sub/b.py"));
+        fs::remove_file(repo.join("pkg")).unwrap();
+
         // Same-size, same-mtime edit inside literal pkg\sub/b.py notified via scan_paths must
         // still be detected rather than stat-skipped.
         use std::time::{Duration, SystemTime};
@@ -1447,6 +1455,21 @@ mod tests {
         assert!(
             chained_err.to_string().contains("outside repository"),
             "expected outside-repository error for chained dangling symlink, got: {chained_err}"
+        );
+
+        // Dangling symlink with parent traversal through an external directory symlink
+        // (hop_parent.py -> hop/../missing.py where hop -> outside) must fail closed.
+        let outside = root.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, repo.join("hop")).unwrap();
+        std::os::unix::fs::symlink(Path::new("hop/../missing.py"), repo.join("hop_parent.py"))
+            .unwrap();
+        let parent_err =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from("hop_parent.py")])
+                .unwrap_err();
+        assert!(
+            parent_err.to_string().contains("outside repository"),
+            "expected outside-repository error for parent-traversing dangling symlink, got: {parent_err}"
         );
 
         let _ = fs::remove_dir_all(&root);
