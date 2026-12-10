@@ -44,10 +44,23 @@ pub(crate) fn normalize_path(path: &Path) -> String {
 
 pub(crate) fn comparable_path(path: &Path) -> String {
     let value = path.to_string_lossy().replace('\\', "/");
-    value
-        .strip_prefix("//?/")
-        .unwrap_or(&value)
-        .to_ascii_lowercase()
+    #[cfg(windows)]
+    {
+        if let Some(unc) = value
+            .strip_prefix("//?/UNC/")
+            .or_else(|| value.strip_prefix("//?/unc/"))
+        {
+            return format!("//{unc}").to_ascii_lowercase();
+        }
+        value
+            .strip_prefix("//?/")
+            .unwrap_or(&value)
+            .to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        value
+    }
 }
 
 pub(crate) fn source_path_for(context: &Context, candidate: &Path) -> Option<PathBuf> {
@@ -120,8 +133,34 @@ pub(crate) fn is_excluded(root: &Path, path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_excluded;
+    use super::{comparable_path, is_excluded};
     use std::path::Path;
+
+    #[test]
+    fn comparable_path_handles_case_and_windows_unc_prefixes() {
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                comparable_path(Path::new(r"\\?\UNC\Server\Share\Repo\Cargo.toml")),
+                comparable_path(Path::new(r"\\server\share\repo\Cargo.toml"))
+            );
+            assert_eq!(
+                comparable_path(Path::new(r"\\?\C:\Repo\Src\Lib.rs")),
+                comparable_path(Path::new(r"C:\repo\src\lib.rs"))
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            assert_ne!(
+                comparable_path(Path::new("/repo/crates/Foo/Cargo.toml")),
+                comparable_path(Path::new("/repo/crates/foo/Cargo.toml"))
+            );
+            assert_ne!(
+                comparable_path(Path::new("/repo/src/Lib.rs")),
+                comparable_path(Path::new("/repo/src/lib.rs"))
+            );
+        }
+    }
 
     #[test]
     fn excludes_complete_warlock_state_directory_set_and_preserves_vendor() {

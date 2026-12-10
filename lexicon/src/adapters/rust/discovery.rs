@@ -417,7 +417,7 @@ pub(crate) fn add_crates(context: &mut Context, metadata: &[Metadata]) {
 }
 #[cfg(test)]
 mod tests {
-    use super::{is_analyzable_target_kind, load_metadata, metadata_packages};
+    use super::{is_analyzable_target_kind, load_metadata, metadata_packages, repository_identity};
     use crate::adapters::rust::RustAdapter;
     use crate::repository::IgnorePolicy;
     use crate::{AdapterMode, AdapterRequest, FactRecord, LanguageAdapter};
@@ -551,7 +551,7 @@ mod tests {
         .unwrap();
         fs::write(
             repo.join("crates/ignored_member/Cargo.toml"),
-            "[package]\nname = \"ignored_member\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "[package]\nname = \"ignored_member\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nignored_only_dep = \"1.0\"\n",
         )
         .unwrap();
         fs::write(
@@ -573,6 +573,7 @@ mod tests {
         let packages = metadata_packages(&metadata);
         let package_names: Vec<&str> = packages.iter().map(|pkg| pkg.name.as_str()).collect();
         assert_eq!(package_names, vec!["app"]);
+        assert_eq!(repository_identity(&canonical, &metadata), "app");
 
         let analysis = RustAdapter
             .analyze(&AdapterRequest {
@@ -618,6 +619,7 @@ mod tests {
             })
             .collect();
         assert!(external_dep_paths.contains(&"@dependencies/rust/ignored_member"));
+        assert!(!external_dep_paths.contains(&"@dependencies/rust/ignored_only_dep"));
 
         let file_paths: Vec<&str> = analysis
             .records
@@ -630,6 +632,97 @@ mod tests {
         assert!(file_paths.contains(&"crates/app/src/lib.rs"));
         assert!(file_paths.contains(&"crates/app/src/keep.rs"));
         assert!(!file_paths.contains(&"crates/app/src/skip.rs"));
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn case_distinct_manifests_and_sources_do_not_collide_on_unix() {
+        let repo = temp_repo("unix-case-distinct");
+        fs::create_dir_all(repo.join("crates/Foo/src")).unwrap();
+        fs::create_dir_all(repo.join("crates/foo/src")).unwrap();
+        fs::write(
+            repo.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/Foo\", \"crates/foo\"]\nresolver = \"2\"\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/Foo/Cargo.toml"),
+            "[package]\nname = \"upper_pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/Lib.rs\"\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/Foo/src/Lib.rs"),
+            "pub fn upper() -> i32 { 1 }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/foo/Cargo.toml"),
+            "[package]\nname = \"lower_pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/foo/src/lib.rs"),
+            "pub fn lower() -> i32 { 2 }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/foo/src/Lib.rs"),
+            "pub fn shadowed() -> i32 { 3 }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join(".lexiconignore"),
+            "crates/Foo/Cargo.toml\ncrates/foo/src/Lib.rs\n",
+        )
+        .unwrap();
+
+        let canonical = fs::canonicalize(&repo).unwrap();
+        let policy = IgnorePolicy::load(&canonical).unwrap();
+        let metadata = load_metadata(&canonical, &policy).unwrap();
+        let packages = metadata_packages(&metadata);
+        let package_names: Vec<&str> = packages.iter().map(|pkg| pkg.name.as_str()).collect();
+        assert_eq!(package_names, vec!["lower_pkg"]);
+        assert_eq!(repository_identity(&canonical, &metadata), "lower_pkg");
+
+        let analysis = RustAdapter
+            .analyze(&AdapterRequest {
+                repository: repo.clone(),
+                language: "rust".into(),
+                mode: AdapterMode::Full,
+                changed_files: Vec::new(),
+                removed_files: Vec::new(),
+                workers: 1,
+                shards: 1,
+                merge_fan_in: 2,
+            })
+            .unwrap();
+        let local_module_qns: Vec<&str> = analysis
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                FactRecord::Node(node)
+                    if node.kind == "module" && !node.path.starts_with("@dependencies/") =>
+                {
+                    Some(node.qualified_name.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(local_module_qns.contains(&"lower_pkg::lower_pkg"));
+        assert!(!local_module_qns.iter().any(|qn| qn.contains("upper_pkg")));
+
+        let file_paths: Vec<&str> = analysis
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                FactRecord::Node(node) if node.kind == "file" => Some(node.path.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(file_paths.contains(&"crates/foo/src/lib.rs"));
+        assert!(!file_paths.contains(&"crates/foo/src/Lib.rs"));
 
         let _ = fs::remove_dir_all(&repo);
     }
