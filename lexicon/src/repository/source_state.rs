@@ -13,7 +13,7 @@ use crate::scan::python_config::project_analysis_config;
 
 use super::mirror_stat::{FileStamp, RACY_WINDOW_NS, file_stamp, now_ns};
 use super::walk::relevant_files_with_stamps;
-use super::{IgnorePolicy, RepositoryError};
+use super::{IGNORE_FILE_NAME, IgnorePolicy, RepositoryError};
 
 pub(crate) const SOURCE_STATE_FILE: &str = "source-state-v1";
 const MAGIC: &[u8; 8] = b"LEXSRC01";
@@ -67,6 +67,7 @@ impl SourceState {
         let total_started = crate::perf::start();
         let repository = absolute(repository)?;
         let policy = IgnorePolicy::load(&repository)?;
+        let scan_started_ns = now_ns();
 
         let discovery_started = crate::perf::start();
         let discovered = relevant_files_with_stamps(&repository, &repository, &policy)?;
@@ -101,7 +102,22 @@ impl SourceState {
         let hash_started = crate::perf::start();
         let hashed_count = to_hash.len() as u64;
         let hashed = hash_files_parallel(&to_hash)?;
+        let mut needs_state_save = false;
         for (normalized, entry) in hashed {
+            if let Some(prev) = previous {
+                let stamp_changed = prev
+                    .entries
+                    .get(&normalized)
+                    .is_none_or(|prev_entry| prev_entry.stamp != entry.stamp);
+                let graduated_from_racy = prev.entries.get(&normalized).is_some_and(|prev_entry| {
+                    prev_entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS) > prev.recorded_at_ns
+                        && entry.stamp.mtime_ns > 0
+                        && entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS) <= scan_started_ns
+                });
+                if stamp_changed || graduated_from_racy {
+                    needs_state_save = true;
+                }
+            }
             entries.insert(normalized, entry);
         }
         if let Some(hash_started) = hash_started {
@@ -115,7 +131,7 @@ impl SourceState {
         let pyproject_config = resolve_pyproject_config(&repository, &entries, previous);
         let state_digest = compute_state_digest(&entries);
         let state = SourceState {
-            recorded_at_ns: now_ns(),
+            recorded_at_ns: scan_started_ns,
             state_digest,
             pyproject_config,
             entries,
@@ -128,7 +144,9 @@ impl SourceState {
                 } else {
                     diff_entries(&prev.entries, &state.entries)
                 };
-                let clean = changes.is_empty();
+                let clean = changes.is_empty()
+                    && state.entries.len() == prev.entries.len()
+                    && !needs_state_save;
                 let py_unchanged = is_pyproject_modified(&changes)
                     && prev.pyproject_config == state.pyproject_config;
                 (changes, clean, py_unchanged)
@@ -190,11 +208,14 @@ impl SourceState {
                 continue;
             }
             let normalized = relative.to_string_lossy().replace('\\', "/");
+            if normalized == IGNORE_FILE_NAME {
+                return Self::scan(&repository, Some(previous));
+            }
             let full = repository.join(&relative);
             let metadata = match fs::symlink_metadata(&full) {
                 Ok(meta) => meta,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    entries.remove(&normalized);
+                    remove_entry_or_subtree(&mut entries, &normalized);
                     continue;
                 }
                 Err(error) => return Err(error.into()),
@@ -204,11 +225,22 @@ impl SourceState {
                 // cannot be missed.
                 return Self::scan(&repository, Some(previous));
             }
-            if !metadata.file_type().is_file() || policy.ignored(&full, false) {
-                entries.remove(&normalized);
+            if !metadata.file_type().is_file()
+                || policy.ignored(&full, false)
+                || for_path(&normalized).is_empty()
+            {
+                remove_entry_or_subtree(&mut entries, &normalized);
                 continue;
             }
-            to_hash.push((normalized, full, file_stamp(&metadata)));
+            let stamp = file_stamp(&metadata);
+            if let Some(current_stamp) = stamp
+                && let Some(prev_entry) = previous.entries.get(&normalized)
+                && prev_entry.stamp == current_stamp
+                && current_stamp.mtime_ns.saturating_add(RACY_WINDOW_NS) <= previous.recorded_at_ns
+            {
+                continue;
+            }
+            to_hash.push((normalized, full, stamp));
         }
 
         for (normalized, entry) in hash_files_parallel(&to_hash)? {
@@ -223,7 +255,7 @@ impl SourceState {
         let pyproject_config = resolve_pyproject_config(&repository, &entries, Some(previous));
         let state_digest = compute_state_digest(&entries);
         let state = SourceState {
-            recorded_at_ns: now_ns(),
+            recorded_at_ns: previous.recorded_at_ns,
             state_digest,
             pyproject_config,
             entries,
@@ -233,7 +265,7 @@ impl SourceState {
         } else {
             diff_entries(&previous.entries, &state.entries)
         };
-        let clean_against_previous = changes.is_empty();
+        let clean_against_previous = changes.is_empty() && state.entries == previous.entries;
         let pyproject_config_unchanged =
             is_pyproject_modified(&changes) && previous.pyproject_config == state.pyproject_config;
 
@@ -470,11 +502,10 @@ fn encode(state: &SourceState) -> Vec<u8> {
 }
 
 fn decode(data: &[u8]) -> Option<SourceState> {
-    let mut cursor = 0;
-    if data.get(0..8)? != MAGIC {
+    let mut cursor = 0usize;
+    if read_slice(data, &mut cursor, MAGIC.len())? != MAGIC {
         return None;
     }
-    cursor += 8;
     let recorded_at_ns = read_u128(data, &mut cursor)?;
     let state_digest = read_str(data, &mut cursor)?;
     let pyproject_config = read_str(data, &mut cursor)?;
@@ -484,8 +515,7 @@ fn decode(data: &[u8]) -> Option<SourceState> {
         let path = read_str(data, &mut cursor)?;
         let size = read_u64(data, &mut cursor)?;
         let mtime_ns = read_u128(data, &mut cursor)?;
-        let slice = data.get(cursor..cursor + 32)?;
-        cursor += 32;
+        let slice = read_slice(data, &mut cursor, 32)?;
         let mut content_id = [0u8; 32];
         content_id.copy_from_slice(slice);
         entries.insert(
@@ -513,29 +543,38 @@ fn write_str(out: &mut Vec<u8>, value: &str) {
     out.extend_from_slice(bytes);
 }
 
+fn read_slice<'a>(data: &'a [u8], cursor: &mut usize, len: usize) -> Option<&'a [u8]> {
+    let end = cursor.checked_add(len)?;
+    let slice = data.get(*cursor..end)?;
+    *cursor = end;
+    Some(slice)
+}
+
 fn read_str(data: &[u8], cursor: &mut usize) -> Option<String> {
     let len = read_u32(data, cursor)? as usize;
-    let slice = data.get(*cursor..*cursor + len)?;
-    *cursor += len;
+    let slice = read_slice(data, cursor, len)?;
     String::from_utf8(slice.to_vec()).ok()
 }
 
 fn read_u32(data: &[u8], cursor: &mut usize) -> Option<u32> {
-    let slice = data.get(*cursor..*cursor + 4)?;
-    *cursor += 4;
+    let slice = read_slice(data, cursor, 4)?;
     Some(u32::from_le_bytes(slice.try_into().ok()?))
 }
 
 fn read_u64(data: &[u8], cursor: &mut usize) -> Option<u64> {
-    let slice = data.get(*cursor..*cursor + 8)?;
-    *cursor += 8;
+    let slice = read_slice(data, cursor, 8)?;
     Some(u64::from_le_bytes(slice.try_into().ok()?))
 }
 
 fn read_u128(data: &[u8], cursor: &mut usize) -> Option<u128> {
-    let slice = data.get(*cursor..*cursor + 16)?;
-    *cursor += 16;
+    let slice = read_slice(data, cursor, 16)?;
     Some(u128::from_le_bytes(slice.try_into().ok()?))
+}
+
+fn remove_entry_or_subtree(entries: &mut BTreeMap<String, SourceStateEntry>, normalized: &str) {
+    entries.remove(normalized);
+    let prefix = format!("{normalized}/");
+    entries.retain(|key, _| !key.starts_with(&prefix));
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, RepositoryError> {
@@ -548,21 +587,21 @@ fn absolute(path: &Path) -> Result<PathBuf, RepositoryError> {
 }
 
 fn relative_path(root: &Path, path: &Path) -> Result<PathBuf, RepositoryError> {
-    if path.is_absolute() {
-        let cleaned = crate::config::clean_path(path);
-        cleaned
-            .strip_prefix(root)
-            .map(Path::to_path_buf)
-            .map_err(|_| {
-                RepositoryError::new(format!(
-                    "path {} is outside repository {}",
-                    path.display(),
-                    root.display()
-                ))
-            })
+    let cleaned = if path.is_absolute() {
+        crate::config::clean_path(path)
     } else {
-        Ok(crate::config::clean_path(path))
-    }
+        crate::config::clean_path(&root.join(path))
+    };
+    cleaned
+        .strip_prefix(root)
+        .map(Path::to_path_buf)
+        .map_err(|_| {
+            RepositoryError::new(format!(
+                "path {} is outside repository {}",
+                path.display(),
+                root.display()
+            ))
+        })
 }
 
 #[cfg(test)]
@@ -683,5 +722,138 @@ mod tests {
             new: String::new(),
         }));
         assert_eq!(changes.len(), 4);
+    }
+
+    fn temp_repo(label: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "lexicon-source-state-{label}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn scan_graduates_racy_entries_and_persists_stamp_updates() {
+        let repo = temp_repo("racy-graduation");
+        let file = repo.join("app.py");
+        fs::write(&file, "def main():\n    return 1\n").unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+        let entry = initial.state.entries["app.py"];
+
+        // Simulate a previously racy state whose recorded_at_ns was older than
+        // mtime + RACY_WINDOW_NS, while the file is now past the racy window.
+        let mut stale_racy = initial.state.clone();
+        stale_racy.recorded_at_ns = entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS / 2);
+        let mut old_entry = entry;
+        old_entry.stamp.mtime_ns = now_ns().saturating_sub(RACY_WINDOW_NS * 3);
+        stale_racy.entries.insert("app.py".into(), old_entry);
+        stale_racy.state_digest = compute_state_digest(&stale_racy.entries);
+
+        // Stamp mismatch with unchanged bytes must mark clean_against_previous = false
+        // so direct_scan persists the refreshed stamp.
+        let refreshed = SourceState::scan(&repo, Some(&stale_racy)).unwrap();
+        assert!(refreshed.changes.is_empty());
+        assert!(!refreshed.clean_against_previous);
+
+        // Simulate an entry already matching on disk whose mtime is well in the past,
+        // but previous recorded_at_ns was still inside its racy window.
+        let mut racy_previous = refreshed.state.clone();
+        racy_previous.recorded_at_ns = entry.stamp.mtime_ns;
+        // Backdate the file's recorded mtime only if it is already outside the live window;
+        // when fresh on disk, verify no redundant save is requested inside the racy window.
+        let live_repeat = SourceState::scan(&repo, Some(&racy_previous)).unwrap();
+        assert!(live_repeat.changes.is_empty());
+        if entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS) <= live_repeat.state.recorded_at_ns {
+            assert!(!live_repeat.clean_against_previous);
+        } else {
+            assert!(live_repeat.clean_against_previous);
+        }
+
+        // Once recorded_at_ns is safely past mtime + RACY_WINDOW_NS, scan skips hashing
+        // and reports clean_against_previous = true.
+        let mut settled = refreshed.state.clone();
+        settled.recorded_at_ns = entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS * 2);
+        let clean = SourceState::scan(&repo, Some(&settled)).unwrap();
+        assert!(clean.changes.is_empty());
+        assert!(clean.clean_against_previous);
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn scan_paths_rejects_traversal_ignores_unsupported_prunes_dirs_and_preserves_timestamp() {
+        let root = temp_repo("scan-paths");
+        let repo = root.join("repo");
+        fs::create_dir_all(repo.join("pkg")).unwrap();
+        fs::write(root.join("outside.py"), "x = 1\n").unwrap();
+        fs::write(repo.join("pkg/a.py"), "def a():\n    return 1\n").unwrap();
+        fs::write(repo.join("pkg/b.py"), "def b():\n    return 2\n").unwrap();
+        fs::write(repo.join("README.md"), "# docs\n").unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+        assert!(initial.state.entries.contains_key("pkg/a.py"));
+        assert!(initial.state.entries.contains_key("pkg/b.py"));
+        assert!(!initial.state.entries.contains_key("README.md"));
+
+        // Relative traversal must be rejected.
+        for escape in ["../outside.py", "../../outside.py", "pkg/../../outside.py"] {
+            let err = SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from(escape)])
+                .unwrap_err();
+            assert!(
+                err.to_string().contains("outside repository"),
+                "expected outside-repository error for {escape}, got: {err}"
+            );
+        }
+
+        // Unsupported files must not pollute source-state-v1 and must preserve recorded_at_ns.
+        let unsupported =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from("README.md")]).unwrap();
+        assert!(!unsupported.state.entries.contains_key("README.md"));
+        assert!(unsupported.changes.is_empty());
+        assert!(unsupported.clean_against_previous);
+        assert_eq!(
+            unsupported.state.recorded_at_ns,
+            initial.state.recorded_at_ns
+        );
+
+        // Deleting a directory and passing its path must prune all nested file entries.
+        fs::remove_dir_all(repo.join("pkg")).unwrap();
+        let pruned =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from("pkg")]).unwrap();
+        assert!(!pruned.state.entries.contains_key("pkg/a.py"));
+        assert!(!pruned.state.entries.contains_key("pkg/b.py"));
+        assert_eq!(pruned.changes.len(), 2);
+
+        // Passing .lexiconignore falls back to a full scan and applies new rules.
+        fs::create_dir_all(repo.join("pkg")).unwrap();
+        fs::write(repo.join("pkg/a.py"), "def a():\n    return 1\n").unwrap();
+        fs::write(repo.join("pkg/skip.py"), "def s():\n    return 0\n").unwrap();
+        let before_ignore = SourceState::scan(&repo, None).unwrap();
+        assert!(before_ignore.state.entries.contains_key("pkg/skip.py"));
+        fs::write(repo.join(IGNORE_FILE_NAME), "pkg/skip.py\n").unwrap();
+        let after_ignore = SourceState::scan_paths(
+            &repo,
+            &before_ignore.state,
+            &[PathBuf::from(IGNORE_FILE_NAME)],
+        )
+        .unwrap();
+        assert!(after_ignore.state.entries.contains_key("pkg/a.py"));
+        assert!(!after_ignore.state.entries.contains_key("pkg/skip.py"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn decode_rejects_overflowing_and_truncated_lengths() {
+        let mut crafted = Vec::new();
+        crafted.extend_from_slice(MAGIC);
+        crafted.extend_from_slice(&0u128.to_le_bytes());
+        crafted.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(decode(&crafted).is_none());
     }
 }
