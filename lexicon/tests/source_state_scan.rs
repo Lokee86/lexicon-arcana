@@ -153,6 +153,51 @@ fn doctor_verifies_source_state_and_fails_closed_on_corruption() {
     );
 }
 
+#[test]
+fn direct_scan_paths_enforces_boundaries_filters_unsupported_and_prunes_deleted_dirs() {
+    let root = TestDirectory::new("source-state-scan-paths-hardening");
+    let repo = root.path.join("repo");
+    let adapters = root.path.join("adapters");
+    fs::create_dir_all(adapters.join("python")).unwrap();
+
+    write(&root.path, "outside.py", "def leaked():\n    return 0\n");
+    write(&repo, "pkg/__init__.py", "");
+    write(&repo, "pkg/mod_a.py", "def mod_a():\n    return 1\n");
+    write(&repo, "README.md", "# readme\n");
+
+    let mut host = AdapterHost::new(&adapters);
+    host.register("python", Arc::new(PythonAdapter));
+    let languages = vec!["python".to_owned()];
+
+    let (lex, init_report) =
+        Lexicon::initialize_with_host_and_languages(&repo, host, &languages).unwrap();
+
+    // Relative path traversal outside repository root must fail closed.
+    let escape_err = lex
+        .scan_paths(&[PathBuf::from("../outside.py")])
+        .unwrap_err();
+    assert!(
+        escape_err.to_string().contains("outside repository"),
+        "expected outside-repository error, got: {escape_err}"
+    );
+
+    // Unsupported files passed to scan_paths must not pollute source-state-v1 or republish.
+    let readme_report = lex.scan_paths(&[PathBuf::from("README.md")]).unwrap();
+    assert_eq!(readme_report.snapshot_id, init_report.snapshot_id);
+    assert!(readme_report.changed.is_empty());
+
+    // Deleting a directory and notifying scan_paths with that directory path must remove
+    // all nested file entries from the snapshot.
+    fs::remove_dir_all(repo.join("pkg")).unwrap();
+    let deleted_dir = lex.scan_paths(&[PathBuf::from("pkg")]).unwrap();
+    assert_ne!(deleted_dir.snapshot_id, init_report.snapshot_id);
+    let (_, manifest) = lex.store().current().unwrap();
+    assert!(
+        manifest.language("python").is_none(),
+        "deleted pkg/ directory should remove all python files from manifest"
+    );
+}
+
 fn load_python_records(lex: &Lexicon) -> Vec<FactRecord> {
     let (_, manifest) = lex.store().current().unwrap();
     let entry = manifest.language("python").unwrap();

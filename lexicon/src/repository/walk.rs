@@ -49,7 +49,7 @@ pub(crate) fn relevant_files_with_stamps(
             subdirs.push(path);
             continue;
         }
-        if file_type.is_symlink() || for_path(name_str.as_ref()).is_empty() {
+        if !file_type.is_file() || for_path(name_str.as_ref()).is_empty() {
             continue;
         }
         let stamp = entry.metadata().ok().and_then(|meta| file_stamp(&meta));
@@ -140,7 +140,7 @@ fn walk(
             walk(source_root, &path, policy, desired)?;
             continue;
         }
-        if file_type.is_symlink() || for_path(name_str.as_ref()).is_empty() {
+        if !file_type.is_file() || for_path(name_str.as_ref()).is_empty() {
             continue;
         }
         let stamp = entry.metadata().ok().and_then(|meta| file_stamp(&meta));

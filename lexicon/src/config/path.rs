@@ -28,11 +28,13 @@ pub(crate) fn clean_path(path: &Path) -> PathBuf {
     for component in path.components() {
         match component {
             Component::CurDir => {}
-            Component::ParentDir => {
-                if !result.pop() {
-                    result.push(component.as_os_str());
+            Component::ParentDir => match result.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    result.pop();
                 }
-            }
+                Some(Component::RootDir) => {}
+                _ => result.push(component.as_os_str()),
+            },
             _ => result.push(component.as_os_str()),
         }
     }
@@ -42,6 +44,24 @@ pub(crate) fn clean_path(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_path_preserves_leading_parents_and_clamps_at_root() {
+        assert_eq!(clean_path(Path::new("a/b/../c")), PathBuf::from("a/c"));
+        assert_eq!(clean_path(Path::new("../a")), PathBuf::from("../a"));
+        assert_eq!(clean_path(Path::new("../../a")), PathBuf::from("../../a"));
+        assert_eq!(clean_path(Path::new("a/../../b")), PathBuf::from("../b"));
+        assert_eq!(clean_path(Path::new("/../a")), PathBuf::from("/a"));
+        assert_eq!(clean_path(Path::new("/a/../../b")), PathBuf::from("/b"));
+        #[cfg(windows)]
+        {
+            assert_eq!(clean_path(Path::new(r"C:\..\a")), PathBuf::from(r"C:\a"));
+            assert_eq!(
+                clean_path(Path::new(r"C:\repo\..\..\outside.py")),
+                PathBuf::from(r"C:\outside.py")
+            );
+        }
+    }
 
     #[test]
     fn state_root_matches_go_override_rules() {
