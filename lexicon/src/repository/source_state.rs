@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
 
@@ -64,8 +64,17 @@ impl SourceState {
         repository: &Path,
         previous: Option<&SourceState>,
     ) -> Result<SourceScan, RepositoryError> {
+        Self::scan_internal(repository, previous, &BTreeSet::new())
+    }
+
+    fn scan_internal(
+        repository: &Path,
+        previous: Option<&SourceState>,
+        force_rehash: &BTreeSet<String>,
+    ) -> Result<SourceScan, RepositoryError> {
         let total_started = crate::perf::start();
         let repository = absolute(repository)?;
+        let canonical_root = fs::canonicalize(&repository).unwrap_or_else(|_| repository.clone());
         let policy = IgnorePolicy::load(&repository)?;
         let scan_started_ns = now_ns();
 
@@ -89,6 +98,7 @@ impl SourceState {
             let normalized = relative.to_string_lossy().replace('\\', "/");
             present_languages.extend(for_path(&normalized));
             if clock_monotonic
+                && !force_rehash.contains(&normalized)
                 && let (Some(prev), Some(current_stamp)) = (previous, stamp)
                 && current_stamp.mtime_ns > 0
                 && let Some(prev_entry) = prev.entries.get(&normalized)
@@ -104,7 +114,7 @@ impl SourceState {
 
         let hash_started = crate::perf::start();
         let hashed_count = to_hash.len() as u64;
-        let hashed = hash_files_parallel(&to_hash)?;
+        let hashed = hash_files_parallel(&canonical_root, &to_hash)?;
         let mut needs_state_save = !clock_monotonic;
         for (normalized, entry) in hashed {
             if let Some(prev) = previous {
@@ -206,27 +216,50 @@ impl SourceState {
         let mut entries = previous.entries.clone();
 
         let mut to_hash: Vec<(String, PathBuf, Option<FileStamp>)> = Vec::new();
+        let mut explicit_paths: BTreeSet<String> = BTreeSet::new();
+        let mut force_full_scan = false;
+
         for raw in paths {
             let relative = relative_path(&repository, raw)?;
             if relative.as_os_str().is_empty() {
-                return Self::scan(&repository, Some(previous));
+                force_full_scan = true;
+                continue;
             }
             #[cfg(not(windows))]
             if relative.to_string_lossy().contains('\\') {
-                return Self::scan(&repository, Some(previous));
+                force_full_scan = true;
+                continue;
             }
             let normalized = relative.to_string_lossy().replace('\\', "/");
             if is_ignore_file(&normalized) {
-                return Self::scan(&repository, Some(previous));
+                force_full_scan = true;
+                continue;
             }
             #[cfg(windows)]
             if has_case_variant_key(&entries, &normalized) {
-                return Self::scan(&repository, Some(previous));
+                force_full_scan = true;
             }
             match check_ancestors(&repository, &canonical_root, &relative, raw)? {
                 AncestorState::Directory => {}
-                AncestorState::MissingOrNonDir => {
-                    remove_entry_or_subtree(&mut entries, &normalized);
+                AncestorState::MissingOrSymlink(ancestor_rel) => {
+                    let ancestor_norm = ancestor_rel.to_string_lossy().replace('\\', "/");
+                    #[cfg(windows)]
+                    if has_case_variant_key(&entries, &ancestor_norm) {
+                        force_full_scan = true;
+                        continue;
+                    }
+                    #[cfg(not(windows))]
+                    if ancestor_norm.contains('/')
+                        && ancestor_dir_has_backslash_entry(&repository, &ancestor_rel)
+                    {
+                        force_full_scan = true;
+                        continue;
+                    }
+                    remove_entry_or_subtree(&mut entries, &ancestor_norm);
+                    continue;
+                }
+                AncestorState::ReplacedByFile => {
+                    force_full_scan = true;
                     continue;
                 }
             }
@@ -234,13 +267,20 @@ impl SourceState {
             let metadata = match fs::symlink_metadata(&full) {
                 Ok(meta) => meta,
                 Err(error) if is_missing_path_error(&error) => {
+                    #[cfg(not(windows))]
+                    if normalized.contains('/')
+                        && ancestor_dir_has_backslash_entry(&repository, &relative)
+                    {
+                        force_full_scan = true;
+                        continue;
+                    }
                     remove_entry_or_subtree(&mut entries, &normalized);
                     continue;
                 }
                 Err(error) => return Err(error.into()),
             };
             if is_symlink_or_reparse(&metadata) {
-                if !resolves_within(&full, &canonical_root) {
+                if symlink_escapes_root(&full, &canonical_root) {
                     return Err(outside_repository_error(raw, &repository));
                 }
                 remove_entry_or_subtree(&mut entries, &normalized);
@@ -249,7 +289,8 @@ impl SourceState {
             if metadata.file_type().is_dir() {
                 // Directory events fall back to a full scan so nested additions/deletions
                 // cannot be missed.
-                return Self::scan(&repository, Some(previous));
+                force_full_scan = true;
+                continue;
             }
             if !metadata.file_type().is_file()
                 || policy.ignored(&full, false)
@@ -258,15 +299,37 @@ impl SourceState {
                 remove_entry_or_subtree(&mut entries, &normalized);
                 continue;
             }
-            if !resolves_within(&full, &canonical_root) {
+            let resolved =
+                fs::canonicalize(&full).map_err(|_| outside_repository_error(raw, &repository))?;
+            if !resolved.starts_with(&canonical_root) {
                 return Err(outside_repository_error(raw, &repository));
             }
-            remove_subtree(&mut entries, &normalized);
-            let stamp = file_stamp(&metadata);
-            to_hash.push((normalized, full, stamp));
+            #[cfg(windows)]
+            {
+                let canonical_norm = resolved
+                    .strip_prefix(&canonical_root)
+                    .map_err(|_| outside_repository_error(raw, &repository))?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if canonical_norm != normalized {
+                    explicit_paths.insert(canonical_norm);
+                    force_full_scan = true;
+                    continue;
+                }
+            }
+            explicit_paths.insert(normalized.clone());
+            if !force_full_scan {
+                remove_subtree(&mut entries, &normalized);
+                let stamp = file_stamp(&metadata);
+                to_hash.push((normalized, full, stamp));
+            }
         }
 
-        for (normalized, entry) in hash_files_parallel(&to_hash)? {
+        if force_full_scan {
+            return Self::scan_internal(&repository, Some(previous), &explicit_paths);
+        }
+
+        for (normalized, entry) in hash_files_parallel(&canonical_root, &to_hash)? {
             entries.insert(normalized, entry);
         }
 
@@ -330,6 +393,7 @@ fn resolve_pyproject_config(
 }
 
 fn hash_files_parallel(
+    canonical_root: &Path,
     items: &[(String, PathBuf, Option<FileStamp>)],
 ) -> Result<Vec<(String, SourceStateEntry)>, RepositoryError> {
     if items.is_empty() {
@@ -342,7 +406,10 @@ fn hash_files_parallel(
         .min(items.len())
         .max(1);
     if workers == 1 || items.len() <= HASH_CHUNK_SIZE {
-        return items.iter().map(hash_one).collect();
+        return items
+            .iter()
+            .map(|item| hash_one(canonical_root, item))
+            .collect();
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
     thread::scope(|scope| {
@@ -359,7 +426,7 @@ fn hash_files_parallel(
                         }
                         let end = (start + HASH_CHUNK_SIZE).min(items.len());
                         for item in &items[start..end] {
-                            local.push(hash_one(item)?);
+                            local.push(hash_one(canonical_root, item)?);
                         }
                     }
                     Ok::<_, RepositoryError>(local)
@@ -378,15 +445,63 @@ fn hash_files_parallel(
 }
 
 fn hash_one(
+    canonical_root: &Path,
     (normalized, path, stamp): &(String, PathBuf, Option<FileStamp>),
 ) -> Result<(String, SourceStateEntry), RepositoryError> {
-    let bytes = fs::read(path)?;
-    let actual_stamp = stamp
-        .or_else(|| fs::symlink_metadata(path).ok().and_then(|m| file_stamp(&m)))
-        .unwrap_or(FileStamp {
-            size: bytes.len() as u64,
-            mtime_ns: 0,
-        });
+    let pre_meta = fs::symlink_metadata(path)?;
+    if is_symlink_or_reparse(&pre_meta) || !pre_meta.file_type().is_file() {
+        return Err(outside_repository_error(path, canonical_root));
+    }
+    let resolved =
+        fs::canonicalize(path).map_err(|_| outside_repository_error(path, canonical_root))?;
+    if !resolved.starts_with(canonical_root) {
+        return Err(outside_repository_error(path, canonical_root));
+    }
+    let mut open_options = fs::OpenOptions::new();
+    open_options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        open_options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let mut file = open_options.open(&resolved)?;
+    let opened_meta = file.metadata()?;
+    if is_symlink_or_reparse(&opened_meta) || !opened_meta.file_type().is_file() {
+        return Err(outside_repository_error(path, canonical_root));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if pre_meta.dev() != opened_meta.dev() || pre_meta.ino() != opened_meta.ino() {
+            return Err(outside_repository_error(path, canonical_root));
+        }
+        let post_resolved =
+            fs::canonicalize(path).map_err(|_| outside_repository_error(path, canonical_root))?;
+        let post_meta = fs::symlink_metadata(path)?;
+        if !post_resolved.starts_with(canonical_root)
+            || is_symlink_or_reparse(&post_meta)
+            || post_meta.dev() != opened_meta.dev()
+            || post_meta.ino() != opened_meta.ino()
+        {
+            return Err(outside_repository_error(path, canonical_root));
+        }
+    }
+    #[cfg(windows)]
+    {
+        let post_resolved =
+            fs::canonicalize(path).map_err(|_| outside_repository_error(path, canonical_root))?;
+        if !post_resolved.starts_with(canonical_root) {
+            return Err(outside_repository_error(path, canonical_root));
+        }
+    }
+
+    let mut bytes = Vec::with_capacity(opened_meta.len() as usize);
+    file.read_to_end(&mut bytes)?;
+    let actual_stamp = file_stamp(&opened_meta).or(*stamp).unwrap_or(FileStamp {
+        size: bytes.len() as u64,
+        mtime_ns: 0,
+    });
     let digest: [u8; 32] = Sha256::digest(&bytes).into();
     Ok((
         normalized.clone(),
@@ -596,7 +711,8 @@ fn read_u128(data: &[u8], cursor: &mut usize) -> Option<u128> {
 
 enum AncestorState {
     Directory,
-    MissingOrNonDir,
+    MissingOrSymlink(PathBuf),
+    ReplacedByFile,
 }
 
 fn check_ancestors(
@@ -606,27 +722,29 @@ fn check_ancestors(
     raw: &Path,
 ) -> Result<AncestorState, RepositoryError> {
     let mut current = repository.to_path_buf();
+    let mut current_rel = PathBuf::new();
     let mut components = relative.components().peekable();
     while let Some(component) = components.next() {
         if components.peek().is_none() {
             break;
         }
         current.push(component.as_os_str());
+        current_rel.push(component.as_os_str());
         let meta = match fs::symlink_metadata(&current) {
             Ok(meta) => meta,
             Err(error) if is_missing_path_error(&error) => {
-                return Ok(AncestorState::MissingOrNonDir);
+                return Ok(AncestorState::MissingOrSymlink(current_rel));
             }
             Err(error) => return Err(error.into()),
         };
         if is_symlink_or_reparse(&meta) {
-            if !resolves_within(&current, canonical_root) {
+            if symlink_escapes_root(&current, canonical_root) {
                 return Err(outside_repository_error(raw, repository));
             }
-            return Ok(AncestorState::MissingOrNonDir);
+            return Ok(AncestorState::MissingOrSymlink(current_rel));
         }
         if !meta.file_type().is_dir() {
-            return Ok(AncestorState::MissingOrNonDir);
+            return Ok(AncestorState::ReplacedByFile);
         }
     }
     Ok(AncestorState::Directory)
@@ -646,8 +764,66 @@ fn is_symlink_or_reparse(metadata: &fs::Metadata) -> bool {
     }
 }
 
-fn resolves_within(path: &Path, canonical_root: &Path) -> bool {
-    fs::canonicalize(path).is_ok_and(|resolved| resolved.starts_with(canonical_root))
+fn symlink_escapes_root(link_path: &Path, canonical_root: &Path) -> bool {
+    match fs::canonicalize(link_path) {
+        Ok(resolved) => !resolved.starts_with(canonical_root),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let Ok(target) = fs::read_link(link_path) else {
+                return true;
+            };
+            let lexical = if target.is_absolute() {
+                crate::config::clean_path(&target)
+            } else {
+                let parent = link_path.parent().unwrap_or(canonical_root);
+                crate::config::clean_path(&parent.join(&target))
+            };
+            let Some(resolved) = canonicalize_longest_prefix(&lexical) else {
+                return true;
+            };
+            !resolved.starts_with(canonical_root)
+        }
+        Err(_) => true,
+    }
+}
+
+fn canonicalize_longest_prefix(path: &Path) -> Option<PathBuf> {
+    let mut existing = path.to_path_buf();
+    let mut tail = Vec::new();
+    while !existing.exists() {
+        let name = existing.file_name()?.to_os_string();
+        tail.push(name);
+        if !existing.pop() {
+            return None;
+        }
+    }
+    let mut resolved = fs::canonicalize(&existing).ok()?;
+    for part in tail.into_iter().rev() {
+        resolved.push(part);
+    }
+    Some(crate::config::clean_path(&resolved))
+}
+
+#[cfg(not(windows))]
+fn ancestor_dir_has_backslash_entry(repository: &Path, relative: &Path) -> bool {
+    let mut current = repository.to_path_buf();
+    let mut components = relative.components().peekable();
+    loop {
+        if let Ok(entries) = fs::read_dir(&current) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().contains('\\') {
+                    return true;
+                }
+            }
+        }
+        let Some(component) = components.next() else {
+            break;
+        };
+        if components.peek().is_none() {
+            break;
+        }
+        current.push(component.as_os_str());
+    }
+    false
 }
 
 fn is_missing_path_error(error: &std::io::Error) -> bool {
@@ -1103,6 +1279,17 @@ mod tests {
         assert_eq!(targeted.state.entries, full.state.entries);
         assert!(targeted.state.entries.contains_key("pkg/sub/a.py"));
 
+        // Reverse case: deleting pkg/sub while literal pkg\sub survives must not prune pkg\sub/b.py.
+        fs::create_dir_all(repo.join(r"pkg\sub")).unwrap();
+        fs::write(repo.join(r"pkg\sub").join("b.py"), "b = 2\n").unwrap();
+        let both = SourceState::scan(&repo, None).unwrap();
+        fs::remove_dir_all(repo.join("pkg/sub")).unwrap();
+        let targeted_rev =
+            SourceState::scan_paths(&repo, &both.state, &[PathBuf::from("pkg/sub")]).unwrap();
+        let full_rev = SourceState::scan(&repo, Some(&both.state)).unwrap();
+        assert_eq!(targeted_rev.state.entries, full_rev.state.entries);
+        assert!(targeted_rev.state.entries.contains_key("pkg/sub/b.py"));
+
         let _ = fs::remove_dir_all(&repo);
     }
 
@@ -1124,12 +1311,143 @@ mod tests {
         assert!(!pruned.state.entries.contains_key("Pkg/a.py"));
         assert!(pruned.state.entries.contains_key("keep.py"));
 
+        // Creating a new file under Pkg (with no prior Pkg entries) and notifying lowercase
+        // pkg/new.py must record the on-disk canonical casing Pkg/new.py.
+        fs::create_dir_all(repo.join("Pkg")).unwrap();
+        fs::write(repo.join("Pkg/new.py"), "n = 1\n").unwrap();
+        let added =
+            SourceState::scan_paths(&repo, &pruned.state, &[PathBuf::from("pkg/new.py")]).unwrap();
+        assert!(added.state.entries.contains_key("Pkg/new.py"));
+        assert!(!added.state.entries.contains_key("pkg/new.py"));
+
         // Uppercase .LEXICONIGNORE must still trigger ignore-file full-scan fallback.
         fs::write(repo.join(".LEXICONIGNORE"), "keep.py\n").unwrap();
         let ignored =
-            SourceState::scan_paths(&repo, &pruned.state, &[PathBuf::from(".LEXICONIGNORE")])
+            SourceState::scan_paths(&repo, &added.state, &[PathBuf::from(".LEXICONIGNORE")])
                 .unwrap();
         assert!(!ignored.state.entries.contains_key("keep.py"));
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_paths_skips_dangling_internal_symlink_and_rejects_dangling_external_symlink() {
+        let root = temp_repo("dangling-links");
+        let repo = root.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("a.py"), "a = 1\n").unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+
+        let internal = repo.join("dangling_internal.py");
+        std::os::unix::fs::symlink(Path::new("missing_internal.py"), &internal).unwrap();
+        let scan = SourceState::scan_paths(
+            &repo,
+            &initial.state,
+            &[PathBuf::from("dangling_internal.py")],
+        )
+        .unwrap();
+        assert!(!scan.state.entries.contains_key("dangling_internal.py"));
+        assert!(scan.state.entries.contains_key("a.py"));
+
+        let external = repo.join("dangling_external.py");
+        std::os::unix::fs::symlink(Path::new("../outside_missing.py"), &external).unwrap();
+        let err = SourceState::scan_paths(
+            &repo,
+            &initial.state,
+            &[PathBuf::from("dangling_external.py")],
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("outside repository"),
+            "expected outside-repository error for dangling external symlink, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_paths_batch_with_root_fallback_still_hashes_notified_file_and_validates_later_paths() {
+        use std::time::{Duration, SystemTime};
+
+        let root = temp_repo("batch-fallback");
+        let repo = root.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        let file = repo.join("app.py");
+        fs::write(&file, "def main():\n    return 1\n").unwrap();
+        let mtime = SystemTime::now() - Duration::from_secs(10);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+
+        // Modify app.py with same size & mtime and also add b.py, then pass [app.py, .].
+        fs::write(&file, "def main():\n    return 2\n").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        fs::write(repo.join("b.py"), "b = 2\n").unwrap();
+
+        let batch = SourceState::scan_paths(
+            &repo,
+            &initial.state,
+            &[PathBuf::from("app.py"), PathBuf::from(".")],
+        )
+        .unwrap();
+        assert!(batch.state.entries.contains_key("b.py"));
+        assert!(
+            batch
+                .changes
+                .iter()
+                .any(|c| c.status == "M" && c.new == "app.py"),
+            "expected M change for app.py despite root fallback, got: {:?}",
+            batch.changes
+        );
+
+        // Early root fallback must not bypass containment validation of later paths in the batch.
+        let err = SourceState::scan_paths(
+            &repo,
+            &initial.state,
+            &[PathBuf::from("."), PathBuf::from("../outside.py")],
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("outside repository"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_paths_prunes_all_siblings_when_ancestor_replaced_or_removed() {
+        let repo = temp_repo("ancestor-prune");
+        fs::create_dir_all(repo.join("pkg")).unwrap();
+        fs::write(repo.join("pkg/a.py"), "a = 1\n").unwrap();
+        fs::write(repo.join("pkg/b.py"), "b = 2\n").unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+        assert!(initial.state.entries.contains_key("pkg/a.py"));
+        assert!(initial.state.entries.contains_key("pkg/b.py"));
+
+        // Removing pkg and notifying only pkg/a.py must prune pkg/b.py as well.
+        fs::remove_dir_all(repo.join("pkg")).unwrap();
+        let removed =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from("pkg/a.py")]).unwrap();
+        assert!(removed.state.entries.is_empty());
+
+        // Replacing pkg with a regular file and notifying only pkg/a.py must prune all siblings.
+        fs::write(repo.join("pkg"), "not a dir\n").unwrap();
+        let replaced =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from("pkg/a.py")]).unwrap();
+        let full = SourceState::scan(&repo, Some(&initial.state)).unwrap();
+        assert_eq!(replaced.state.entries, full.state.entries);
+        assert!(replaced.state.entries.is_empty());
 
         let _ = fs::remove_dir_all(&repo);
     }
