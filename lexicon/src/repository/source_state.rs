@@ -83,11 +83,14 @@ impl SourceState {
         let mut entries = BTreeMap::new();
         let mut to_hash: Vec<(String, PathBuf, Option<FileStamp>)> = Vec::new();
         let mut stat_skips = 0_u64;
+        let clock_monotonic = previous.is_none_or(|prev| scan_started_ns >= prev.recorded_at_ns);
 
         for (relative, (full_path, stamp)) in discovered {
             let normalized = relative.to_string_lossy().replace('\\', "/");
             present_languages.extend(for_path(&normalized));
-            if let (Some(prev), Some(current_stamp)) = (previous, stamp)
+            if clock_monotonic
+                && let (Some(prev), Some(current_stamp)) = (previous, stamp)
+                && current_stamp.mtime_ns > 0
                 && let Some(prev_entry) = prev.entries.get(&normalized)
                 && prev_entry.stamp == current_stamp
                 && current_stamp.mtime_ns.saturating_add(RACY_WINDOW_NS) <= prev.recorded_at_ns
@@ -102,7 +105,7 @@ impl SourceState {
         let hash_started = crate::perf::start();
         let hashed_count = to_hash.len() as u64;
         let hashed = hash_files_parallel(&to_hash)?;
-        let mut needs_state_save = false;
+        let mut needs_state_save = !clock_monotonic;
         for (normalized, entry) in hashed {
             if let Some(prev) = previous {
                 let stamp_changed = prev
@@ -198,6 +201,7 @@ impl SourceState {
         paths: &[PathBuf],
     ) -> Result<SourceScan, RepositoryError> {
         let repository = absolute(repository)?;
+        let canonical_root = fs::canonicalize(&repository).unwrap_or_else(|_| repository.clone());
         let policy = IgnorePolicy::load(&repository)?;
         let mut entries = previous.entries.clone();
 
@@ -205,21 +209,43 @@ impl SourceState {
         for raw in paths {
             let relative = relative_path(&repository, raw)?;
             if relative.as_os_str().is_empty() {
-                continue;
+                return Self::scan(&repository, Some(previous));
+            }
+            #[cfg(not(windows))]
+            if relative.to_string_lossy().contains('\\') {
+                return Self::scan(&repository, Some(previous));
             }
             let normalized = relative.to_string_lossy().replace('\\', "/");
-            if normalized == IGNORE_FILE_NAME {
+            if is_ignore_file(&normalized) {
                 return Self::scan(&repository, Some(previous));
+            }
+            #[cfg(windows)]
+            if has_case_variant_key(&entries, &normalized) {
+                return Self::scan(&repository, Some(previous));
+            }
+            match check_ancestors(&repository, &canonical_root, &relative, raw)? {
+                AncestorState::Directory => {}
+                AncestorState::MissingOrNonDir => {
+                    remove_entry_or_subtree(&mut entries, &normalized);
+                    continue;
+                }
             }
             let full = repository.join(&relative);
             let metadata = match fs::symlink_metadata(&full) {
                 Ok(meta) => meta,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Err(error) if is_missing_path_error(&error) => {
                     remove_entry_or_subtree(&mut entries, &normalized);
                     continue;
                 }
                 Err(error) => return Err(error.into()),
             };
+            if is_symlink_or_reparse(&metadata) {
+                if !resolves_within(&full, &canonical_root) {
+                    return Err(outside_repository_error(raw, &repository));
+                }
+                remove_entry_or_subtree(&mut entries, &normalized);
+                continue;
+            }
             if metadata.file_type().is_dir() {
                 // Directory events fall back to a full scan so nested additions/deletions
                 // cannot be missed.
@@ -232,14 +258,11 @@ impl SourceState {
                 remove_entry_or_subtree(&mut entries, &normalized);
                 continue;
             }
-            let stamp = file_stamp(&metadata);
-            if let Some(current_stamp) = stamp
-                && let Some(prev_entry) = previous.entries.get(&normalized)
-                && prev_entry.stamp == current_stamp
-                && current_stamp.mtime_ns.saturating_add(RACY_WINDOW_NS) <= previous.recorded_at_ns
-            {
-                continue;
+            if !resolves_within(&full, &canonical_root) {
+                return Err(outside_repository_error(raw, &repository));
             }
+            remove_subtree(&mut entries, &normalized);
+            let stamp = file_stamp(&metadata);
             to_hash.push((normalized, full, stamp));
         }
 
@@ -571,10 +594,111 @@ fn read_u128(data: &[u8], cursor: &mut usize) -> Option<u128> {
     Some(u128::from_le_bytes(slice.try_into().ok()?))
 }
 
-fn remove_entry_or_subtree(entries: &mut BTreeMap<String, SourceStateEntry>, normalized: &str) {
-    entries.remove(normalized);
+enum AncestorState {
+    Directory,
+    MissingOrNonDir,
+}
+
+fn check_ancestors(
+    repository: &Path,
+    canonical_root: &Path,
+    relative: &Path,
+    raw: &Path,
+) -> Result<AncestorState, RepositoryError> {
+    let mut current = repository.to_path_buf();
+    let mut components = relative.components().peekable();
+    while let Some(component) = components.next() {
+        if components.peek().is_none() {
+            break;
+        }
+        current.push(component.as_os_str());
+        let meta = match fs::symlink_metadata(&current) {
+            Ok(meta) => meta,
+            Err(error) if is_missing_path_error(&error) => {
+                return Ok(AncestorState::MissingOrNonDir);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if is_symlink_or_reparse(&meta) {
+            if !resolves_within(&current, canonical_root) {
+                return Err(outside_repository_error(raw, repository));
+            }
+            return Ok(AncestorState::MissingOrNonDir);
+        }
+        if !meta.file_type().is_dir() {
+            return Ok(AncestorState::MissingOrNonDir);
+        }
+    }
+    Ok(AncestorState::Directory)
+}
+
+fn is_symlink_or_reparse(metadata: &fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if (metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn resolves_within(path: &Path, canonical_root: &Path) -> bool {
+    fs::canonicalize(path).is_ok_and(|resolved| resolved.starts_with(canonical_root))
+}
+
+fn is_missing_path_error(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
+fn is_ignore_file(normalized: &str) -> bool {
+    #[cfg(windows)]
+    {
+        normalized.eq_ignore_ascii_case(IGNORE_FILE_NAME)
+    }
+    #[cfg(not(windows))]
+    {
+        normalized == IGNORE_FILE_NAME
+    }
+}
+
+#[cfg(windows)]
+fn has_case_variant_key(entries: &BTreeMap<String, SourceStateEntry>, normalized: &str) -> bool {
+    let norm_lower = normalized.to_lowercase();
+    let exact_prefix = format!("{normalized}/");
+    let lower_prefix = format!("{norm_lower}/");
+    entries.keys().any(|key| {
+        if key == normalized || key.starts_with(&exact_prefix) {
+            return false;
+        }
+        let key_lower = key.to_lowercase();
+        key_lower == norm_lower || key_lower.starts_with(&lower_prefix)
+    })
+}
+
+fn remove_subtree(entries: &mut BTreeMap<String, SourceStateEntry>, normalized: &str) {
     let prefix = format!("{normalized}/");
     entries.retain(|key, _| !key.starts_with(&prefix));
+}
+
+fn remove_entry_or_subtree(entries: &mut BTreeMap<String, SourceStateEntry>, normalized: &str) {
+    entries.remove(normalized);
+    remove_subtree(entries, normalized);
+}
+
+fn outside_repository_error(path: &Path, root: &Path) -> RepositoryError {
+    RepositoryError::new(format!(
+        "path {} is outside repository {}",
+        path.display(),
+        root.display()
+    ))
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, RepositoryError> {
@@ -595,13 +719,7 @@ fn relative_path(root: &Path, path: &Path) -> Result<PathBuf, RepositoryError> {
     cleaned
         .strip_prefix(root)
         .map(Path::to_path_buf)
-        .map_err(|_| {
-            RepositoryError::new(format!(
-                "path {} is outside repository {}",
-                path.display(),
-                root.display()
-            ))
-        })
+        .map_err(|_| outside_repository_error(path, root))
 }
 
 #[cfg(test)]
@@ -738,49 +856,281 @@ mod tests {
 
     #[test]
     fn scan_graduates_racy_entries_and_persists_stamp_updates() {
+        use std::time::{Duration, SystemTime};
+
         let repo = temp_repo("racy-graduation");
         let file = repo.join("app.py");
         fs::write(&file, "def main():\n    return 1\n").unwrap();
 
+        // Backdate app.py deterministically past RACY_WINDOW_NS so graduation is unconditional.
+        let backdated = SystemTime::now() - Duration::from_secs(10);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(backdated)
+            .unwrap();
+
         let initial = SourceState::scan(&repo, None).unwrap();
         let entry = initial.state.entries["app.py"];
-
-        // Simulate a previously racy state whose recorded_at_ns was older than
-        // mtime + RACY_WINDOW_NS, while the file is now past the racy window.
-        let mut stale_racy = initial.state.clone();
-        stale_racy.recorded_at_ns = entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS / 2);
-        let mut old_entry = entry;
-        old_entry.stamp.mtime_ns = now_ns().saturating_sub(RACY_WINDOW_NS * 3);
-        stale_racy.entries.insert("app.py".into(), old_entry);
-        stale_racy.state_digest = compute_state_digest(&stale_racy.entries);
+        assert!(
+            entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS) <= initial.state.recorded_at_ns
+        );
 
         // Stamp mismatch with unchanged bytes must mark clean_against_previous = false
         // so direct_scan persists the refreshed stamp.
-        let refreshed = SourceState::scan(&repo, Some(&stale_racy)).unwrap();
+        let mut stale_stamp = initial.state.clone();
+        let mut old_entry = entry;
+        old_entry.stamp.mtime_ns = entry.stamp.mtime_ns.saturating_sub(RACY_WINDOW_NS);
+        stale_stamp.entries.insert("app.py".into(), old_entry);
+        stale_stamp.state_digest = compute_state_digest(&stale_stamp.entries);
+
+        let refreshed = SourceState::scan(&repo, Some(&stale_stamp)).unwrap();
         assert!(refreshed.changes.is_empty());
         assert!(!refreshed.clean_against_previous);
 
-        // Simulate an entry already matching on disk whose mtime is well in the past,
-        // but previous recorded_at_ns was still inside its racy window.
+        // Previous recorded_at_ns inside the racy window with matching stamp on a backdated file
+        // MUST graduate and request a state save.
         let mut racy_previous = refreshed.state.clone();
         racy_previous.recorded_at_ns = entry.stamp.mtime_ns;
-        // Backdate the file's recorded mtime only if it is already outside the live window;
-        // when fresh on disk, verify no redundant save is requested inside the racy window.
-        let live_repeat = SourceState::scan(&repo, Some(&racy_previous)).unwrap();
-        assert!(live_repeat.changes.is_empty());
-        if entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS) <= live_repeat.state.recorded_at_ns {
-            assert!(!live_repeat.clean_against_previous);
-        } else {
-            assert!(live_repeat.clean_against_previous);
-        }
+        let graduated = SourceState::scan(&repo, Some(&racy_previous)).unwrap();
+        assert!(graduated.changes.is_empty());
+        assert!(!graduated.clean_against_previous);
 
         // Once recorded_at_ns is safely past mtime + RACY_WINDOW_NS, scan skips hashing
         // and reports clean_against_previous = true.
-        let mut settled = refreshed.state.clone();
-        settled.recorded_at_ns = entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS * 2);
-        let clean = SourceState::scan(&repo, Some(&settled)).unwrap();
+        let clean = SourceState::scan(&repo, Some(&graduated.state)).unwrap();
         assert!(clean.changes.is_empty());
         assert!(clean.clean_against_previous);
+
+        // A freshly written file still inside the racy window must NOT trigger redundant saves
+        // when its stamp already matches.
+        let fresh = repo.join("fresh.py");
+        fs::write(&fresh, "def fresh():\n    return 2\n").unwrap();
+        let fresh_initial = SourceState::scan(&repo, None).unwrap();
+        let fresh_entry = fresh_initial.state.entries["fresh.py"];
+        if fresh_entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS)
+            > fresh_initial.state.recorded_at_ns
+        {
+            let repeat = SourceState::scan(&repo, Some(&fresh_initial.state)).unwrap();
+            assert!(repeat.changes.is_empty());
+            if fresh_entry.stamp.mtime_ns.saturating_add(RACY_WINDOW_NS)
+                > repeat.state.recorded_at_ns
+            {
+                assert!(repeat.clean_against_previous);
+            }
+        }
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn scan_disables_stat_reuse_and_persists_on_clock_rollback() {
+        use std::time::{Duration, SystemTime};
+
+        let repo = temp_repo("clock-rollback");
+        let file = repo.join("app.py");
+        fs::write(&file, "def main():\n    return 1\n").unwrap();
+        let mtime = SystemTime::now() - Duration::from_secs(10);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+        let mut future_state = initial.state.clone();
+        future_state.recorded_at_ns = now_ns().saturating_add(60_000_000_000);
+
+        // Unchanged bytes under clock rollback must still force state persistence to reset
+        // recorded_at_ns.
+        let unchanged = SourceState::scan(&repo, Some(&future_state)).unwrap();
+        assert!(unchanged.changes.is_empty());
+        assert!(!unchanged.clean_against_previous);
+        assert!(unchanged.state.recorded_at_ns < future_state.recorded_at_ns);
+
+        // Same-size, same-mtime edit under clock rollback must be detected via re-hashing.
+        fs::write(&file, "def main():\n    return 2\n").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        let detected = SourceState::scan(&repo, Some(&future_state)).unwrap();
+        assert_eq!(detected.changes.len(), 1);
+        assert_eq!(detected.changes[0].status, "M");
+        assert_eq!(detected.changes[0].new, "app.py");
+        assert!(!detected.clean_against_previous);
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn scan_paths_hashes_explicitly_notified_file_even_with_matching_stamp() {
+        use std::time::{Duration, SystemTime};
+
+        let repo = temp_repo("targeted-hash");
+        let file = repo.join("app.py");
+        fs::write(&file, "def main():\n    return 1\n").unwrap();
+        let mtime = SystemTime::now() - Duration::from_secs(10);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+
+        // Same-size edit with restored mtime on a settled file must still be hashed when
+        // explicitly passed to scan_paths.
+        fs::write(&file, "def main():\n    return 2\n").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+
+        let targeted =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from("app.py")]).unwrap();
+        assert_eq!(targeted.changes.len(), 1);
+        assert_eq!(targeted.changes[0].status, "M");
+        assert_eq!(targeted.changes[0].new, "app.py");
+        assert!(!targeted.clean_against_previous);
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn scan_paths_rejects_external_symlink_or_junction_ancestor() {
+        let root = temp_repo("external-link");
+        let repo = root.join("repo");
+        let outside = root.join("outside");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(repo.join("app.py"), "x = 1\n").unwrap();
+        fs::write(outside.join("secret.py"), "secret = 42\n").unwrap();
+
+        let link = repo.join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        #[cfg(windows)]
+        {
+            let output = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&outside)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "failed to create directory junction"
+            );
+        }
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+        for target in ["link/secret.py", "link"] {
+            let err = SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from(target)])
+                .unwrap_err();
+            assert!(
+                err.to_string().contains("outside repository"),
+                "expected outside-repository error for {target}, got: {err}"
+            );
+        }
+
+        #[cfg(windows)]
+        let _ = fs::remove_dir(&link);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_paths_prunes_descendants_when_directory_replaced_by_file() {
+        let repo = temp_repo("dir-to-file");
+        fs::create_dir_all(repo.join("pkg.py")).unwrap();
+        fs::write(repo.join("pkg.py/a.py"), "x = 1\n").unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+        assert!(initial.state.entries.contains_key("pkg.py/a.py"));
+
+        fs::remove_dir_all(repo.join("pkg.py")).unwrap();
+        fs::write(repo.join("pkg.py"), "y = 2\n").unwrap();
+
+        for order in [
+            [PathBuf::from("pkg.py"), PathBuf::from("pkg.py/a.py")],
+            [PathBuf::from("pkg.py/a.py"), PathBuf::from("pkg.py")],
+        ] {
+            let scan = SourceState::scan_paths(&repo, &initial.state, &order).unwrap();
+            let keys: Vec<&String> = scan.state.entries.keys().collect();
+            assert_eq!(keys, vec!["pkg.py"]);
+        }
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn scan_paths_root_directory_event_falls_back_to_full_scan() {
+        let repo = temp_repo("root-fallback");
+        fs::write(repo.join("a.py"), "a = 1\n").unwrap();
+        let initial = SourceState::scan(&repo, None).unwrap();
+
+        fs::write(repo.join("b.py"), "b = 2\n").unwrap();
+        for root_arg in [PathBuf::from("."), repo.clone()] {
+            let scan = SourceState::scan_paths(&repo, &initial.state, &[root_arg]).unwrap();
+            assert!(scan.state.entries.contains_key("a.py"));
+            assert!(scan.state.entries.contains_key("b.py"));
+        }
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn scan_paths_falls_back_when_unix_path_contains_backslash() {
+        let repo = temp_repo("unix-backslash");
+        fs::create_dir_all(repo.join("pkg/sub")).unwrap();
+        fs::write(repo.join("pkg/sub/a.py"), "a = 1\n").unwrap();
+        fs::create_dir_all(repo.join(r"pkg\sub")).unwrap();
+        fs::write(repo.join(r"pkg\sub").join("b.py"), "b = 2\n").unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+        fs::remove_dir_all(repo.join(r"pkg\sub")).unwrap();
+
+        let targeted =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from(r"pkg\sub")]).unwrap();
+        let full = SourceState::scan(&repo, Some(&initial.state)).unwrap();
+        assert_eq!(targeted.state.entries, full.state.entries);
+        assert!(targeted.state.entries.contains_key("pkg/sub/a.py"));
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scan_paths_windows_case_variant_pruning_and_ignore_fallback() {
+        let repo = temp_repo("win-case");
+        fs::create_dir_all(repo.join("Pkg")).unwrap();
+        fs::write(repo.join("Pkg/a.py"), "a = 1\n").unwrap();
+        fs::write(repo.join("keep.py"), "k = 1\n").unwrap();
+
+        let initial = SourceState::scan(&repo, None).unwrap();
+        assert!(initial.state.entries.contains_key("Pkg/a.py"));
+
+        // Deleting Pkg while notifying lowercase pkg must still prune Pkg/a.py.
+        fs::remove_dir_all(repo.join("Pkg")).unwrap();
+        let pruned =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from("pkg")]).unwrap();
+        assert!(!pruned.state.entries.contains_key("Pkg/a.py"));
+        assert!(pruned.state.entries.contains_key("keep.py"));
+
+        // Uppercase .LEXICONIGNORE must still trigger ignore-file full-scan fallback.
+        fs::write(repo.join(".LEXICONIGNORE"), "keep.py\n").unwrap();
+        let ignored =
+            SourceState::scan_paths(&repo, &pruned.state, &[PathBuf::from(".LEXICONIGNORE")])
+                .unwrap();
+        assert!(!ignored.state.entries.contains_key("keep.py"));
 
         let _ = fs::remove_dir_all(&repo);
     }
@@ -850,6 +1200,9 @@ mod tests {
 
     #[test]
     fn decode_rejects_overflowing_and_truncated_lengths() {
+        let mut cursor = usize::MAX;
+        assert!(read_slice(&[0u8; 8], &mut cursor, 1).is_none());
+
         let mut crafted = Vec::new();
         crafted.extend_from_slice(MAGIC);
         crafted.extend_from_slice(&0u128.to_le_bytes());
