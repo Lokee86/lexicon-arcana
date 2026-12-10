@@ -1,6 +1,7 @@
 use crate::adapters::rust::ast::ParsedSource;
 use crate::adapters::rust::model::SourceFile;
 use crate::adapters::rust::paths::{is_excluded, relative_path};
+use crate::repository::IgnorePolicy;
 use anyhow::{Context as AnyhowContext, Result, anyhow};
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,12 +13,13 @@ use tree_sitter::Parser;
 
 pub(crate) fn parse_sources(
     repo: &Path,
+    policy: &IgnorePolicy,
     workers: usize,
     shards: usize,
     merge_fan_in: usize,
 ) -> Result<BTreeMap<PathBuf, SourceFile>> {
     let mut paths = Vec::new();
-    collect_rust_files(repo, repo, &mut paths)?;
+    collect_rust_files(repo, repo, policy, &mut paths)?;
     paths.sort();
     if paths.is_empty() {
         return Ok(BTreeMap::new());
@@ -172,16 +174,27 @@ fn partition_ranges(paths: &[PathBuf], count: usize) -> Result<Vec<Range<usize>>
     Ok(ranges)
 }
 
-fn collect_rust_files(root: &Path, directory: &Path, output: &mut Vec<PathBuf>) -> Result<()> {
+fn collect_rust_files(
+    root: &Path,
+    directory: &Path,
+    policy: &IgnorePolicy,
+    output: &mut Vec<PathBuf>,
+) -> Result<()> {
     let entries: Vec<_> = fs::read_dir(directory)?.collect::<std::io::Result<Vec<_>>>()?;
     for entry in entries {
         let path = entry.path();
         let file_type = entry.file_type()?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
         if file_type.is_dir() {
-            if !is_excluded(root, &path) {
-                collect_rust_files(root, &path, output)?;
+            if !is_excluded(root, &path)
+                && !policy.ignored_direct_child(&path, name_str.as_ref(), true)
+            {
+                collect_rust_files(root, &path, policy, output)?;
             }
-        } else if file_type.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("rs")
+        } else if file_type.is_file()
+            && path.extension().and_then(|ext| ext.to_str()) == Some("rs")
+            && !policy.ignored_direct_child(&path, name_str.as_ref(), false)
         {
             output.push(path);
         }

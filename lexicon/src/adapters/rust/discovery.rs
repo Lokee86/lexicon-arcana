@@ -3,6 +3,7 @@ use crate::adapters::rust::model::Context;
 use crate::adapters::rust::paths::{
     comparable_path, is_excluded, normalize_path, relative_path, source_path_for,
 };
+use crate::repository::IgnorePolicy;
 use anyhow::{Context as AnyhowContext, Result, bail};
 use cargo_metadata::{Metadata, MetadataCommand, Package, Target};
 use serde_json::Value;
@@ -10,9 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub(crate) fn load_metadata(repo: &Path) -> Result<Vec<Metadata>> {
+pub(crate) fn load_metadata(repo: &Path, policy: &IgnorePolicy) -> Result<Vec<Metadata>> {
     let mut manifests = Vec::new();
-    collect_manifests(repo, repo, &mut manifests)?;
+    collect_manifests(repo, repo, policy, &mut manifests)?;
     manifests.sort_by(|left, right| {
         left.components()
             .count()
@@ -22,6 +23,13 @@ pub(crate) fn load_metadata(repo: &Path) -> Result<Vec<Metadata>> {
     if manifests.is_empty() {
         bail!("no Cargo.toml found under {}", repo.display());
     }
+    let accepted_manifests: BTreeSet<String> = manifests
+        .iter()
+        .map(|manifest| {
+            let canonical = fs::canonicalize(manifest).unwrap_or_else(|_| manifest.clone());
+            comparable_path(&canonical)
+        })
+        .collect();
 
     let mut covered_manifests = BTreeSet::new();
     let mut projects = Vec::new();
@@ -83,14 +91,22 @@ pub(crate) fn load_metadata(repo: &Path) -> Result<Vec<Metadata>> {
             }
             ordered.into_iter().flatten().collect()
         };
-        for metadata in batch_results {
+        for mut metadata in batch_results {
             for package in &metadata.packages {
                 let package_manifest = PathBuf::from(package.manifest_path.as_std_path());
                 let package_manifest =
                     fs::canonicalize(&package_manifest).unwrap_or(package_manifest);
                 covered_manifests.insert(comparable_path(&package_manifest));
             }
-            projects.push(metadata);
+            metadata.packages.retain(|package| {
+                let package_manifest = PathBuf::from(package.manifest_path.as_std_path());
+                let package_manifest =
+                    fs::canonicalize(&package_manifest).unwrap_or(package_manifest);
+                accepted_manifests.contains(&comparable_path(&package_manifest))
+            });
+            if !metadata.packages.is_empty() {
+                projects.push(metadata);
+            }
         }
     }
     Ok(projects)
@@ -134,18 +150,28 @@ fn cargo_manifest_path(manifest: &Path) -> PathBuf {
     path
 }
 
-fn collect_manifests(root: &Path, directory: &Path, output: &mut Vec<PathBuf>) -> Result<()> {
+fn collect_manifests(
+    root: &Path,
+    directory: &Path,
+    policy: &IgnorePolicy,
+    output: &mut Vec<PathBuf>,
+) -> Result<()> {
     let mut entries: Vec<_> = fs::read_dir(directory)?.collect::<std::io::Result<Vec<_>>>()?;
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
         let path = entry.path();
         let file_type = entry.file_type()?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
         if file_type.is_dir() {
-            if !is_excluded(root, &path) {
-                collect_manifests(root, &path, output)?;
+            if !is_excluded(root, &path)
+                && !policy.ignored_direct_child(&path, name_str.as_ref(), true)
+            {
+                collect_manifests(root, &path, policy, output)?;
             }
         } else if file_type.is_file()
-            && path.file_name().and_then(|name| name.to_str()) == Some("Cargo.toml")
+            && name_str.as_ref() == "Cargo.toml"
+            && !policy.ignored_direct_child(&path, name_str.as_ref(), false)
         {
             output.push(path);
         }
@@ -391,7 +417,26 @@ pub(crate) fn add_crates(context: &mut Context, metadata: &[Metadata]) {
 }
 #[cfg(test)]
 mod tests {
-    use super::is_analyzable_target_kind;
+    use super::{is_analyzable_target_kind, load_metadata, metadata_packages};
+    use crate::adapters::rust::RustAdapter;
+    use crate::repository::IgnorePolicy;
+    use crate::{AdapterMode, AdapterRequest, FactRecord, LanguageAdapter};
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_repo(label: &str) -> PathBuf {
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "lexicon-rust-discovery-{label}-{}-{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     #[test]
     fn accepts_all_cargo_rust_code_target_kinds() {
@@ -411,5 +456,181 @@ mod tests {
             assert!(is_analyzable_target_kind(kind), "rejected {kind}");
         }
         assert!(!is_analyzable_target_kind("unknown"));
+    }
+
+    #[test]
+    fn lexiconignore_skips_nested_broken_manifests_and_sources() {
+        let repo = temp_repo("third-party-ignore");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::create_dir_all(repo.join("third_party/patch/src")).unwrap();
+        fs::write(
+            repo.join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(repo.join("src/lib.rs"), "pub fn ok() -> i32 { 1 }\n").unwrap();
+        // Standalone manifest with invalid workspace syntax that would fail `cargo metadata`.
+        fs::write(
+            repo.join("third_party/patch/Cargo.toml"),
+            "[package]\nname = \"broken\"\nversion.workspace = true\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("third_party/patch/src/lib.rs"),
+            "pub fn ignored_fn() -> i32 { 2 }\n",
+        )
+        .unwrap();
+        fs::write(repo.join(".lexiconignore"), "third_party/\n").unwrap();
+
+        let canonical = fs::canonicalize(&repo).unwrap();
+        let policy = IgnorePolicy::load(&canonical).unwrap();
+        let metadata = load_metadata(&canonical, &policy).unwrap();
+        let packages = metadata_packages(&metadata);
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].name, "demo");
+
+        let analysis = RustAdapter
+            .analyze(&AdapterRequest {
+                repository: repo.clone(),
+                language: "rust".into(),
+                mode: AdapterMode::Full,
+                changed_files: Vec::new(),
+                removed_files: Vec::new(),
+                workers: 1,
+                shards: 1,
+                merge_fan_in: 2,
+            })
+            .unwrap();
+        let file_paths: Vec<&str> = analysis
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                FactRecord::Node(node) if node.kind == "file" => Some(node.path.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(file_paths.contains(&"src/lib.rs"));
+        assert!(
+            !file_paths
+                .iter()
+                .any(|path| path.starts_with("third_party"))
+        );
+
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn lexiconignore_filters_workspace_metadata_packages_and_file_rules() {
+        let repo = temp_repo("workspace-filter");
+        fs::create_dir_all(repo.join("crates/app/src")).unwrap();
+        fs::create_dir_all(repo.join("crates/ignored_member/src")).unwrap();
+        fs::write(
+            repo.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/app\", \"crates/ignored_member\"]\nresolver = \"2\"\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/app/Cargo.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nignored_member = { path = \"../ignored_member\" }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/app/src/lib.rs"),
+            "pub mod keep;\npub mod skip;\npub fn run() -> i32 { keep::val() }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/app/src/keep.rs"),
+            "pub fn val() -> i32 { 7 }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/app/src/skip.rs"),
+            "pub fn skipped() -> i32 { 9 }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/ignored_member/Cargo.toml"),
+            "[package]\nname = \"ignored_member\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("crates/ignored_member/src/lib.rs"),
+            "pub fn secret() -> i32 { 42 }\n",
+        )
+        .unwrap();
+        // Ignore only the member's Cargo.toml (leaving its src/lib.rs discoverable) plus
+        // a file-level pattern with negation in crates/app/src/.
+        fs::write(
+            repo.join(".lexiconignore"),
+            "crates/ignored_member/Cargo.toml\ncrates/app/src/*.rs\n!crates/app/src/lib.rs\n!crates/app/src/keep.rs\n",
+        )
+        .unwrap();
+
+        let canonical = fs::canonicalize(&repo).unwrap();
+        let policy = IgnorePolicy::load(&canonical).unwrap();
+        let metadata = load_metadata(&canonical, &policy).unwrap();
+        let packages = metadata_packages(&metadata);
+        let package_names: Vec<&str> = packages.iter().map(|pkg| pkg.name.as_str()).collect();
+        assert_eq!(package_names, vec!["app"]);
+
+        let analysis = RustAdapter
+            .analyze(&AdapterRequest {
+                repository: repo.clone(),
+                language: "rust".into(),
+                mode: AdapterMode::Full,
+                changed_files: Vec::new(),
+                removed_files: Vec::new(),
+                workers: 1,
+                shards: 1,
+                merge_fan_in: 2,
+            })
+            .unwrap();
+        let local_module_qns: Vec<&str> = analysis
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                FactRecord::Node(node)
+                    if node.kind == "module" && !node.path.starts_with("@dependencies/") =>
+                {
+                    Some(node.qualified_name.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(local_module_qns.contains(&"app::app"));
+        assert!(
+            !local_module_qns
+                .iter()
+                .any(|qn| qn.contains("ignored_member"))
+        );
+
+        let external_dep_paths: Vec<&str> = analysis
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                FactRecord::Node(node)
+                    if node.kind == "module" && node.path.starts_with("@dependencies/") =>
+                {
+                    Some(node.path.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(external_dep_paths.contains(&"@dependencies/rust/ignored_member"));
+
+        let file_paths: Vec<&str> = analysis
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                FactRecord::Node(node) if node.kind == "file" => Some(node.path.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(file_paths.contains(&"crates/app/src/lib.rs"));
+        assert!(file_paths.contains(&"crates/app/src/keep.rs"));
+        assert!(!file_paths.contains(&"crates/app/src/skip.rs"));
+
+        let _ = fs::remove_dir_all(&repo);
     }
 }

@@ -77,7 +77,7 @@ For bounded semantic lookups directly against the published snapshot, use `lexic
   snapshots/
 ```
 
-`.lexicon/` is generated Lexicon state and should normally be ignored by the source repository. A repository-root `.lexiconignore` is different: it is authored repository configuration and may be committed when its exclusions are shared project policy.
+`.lexicon/` is generated Lexicon state and should normally be ignored by the source repository. A repository-root `.lexiconignore` is different: it is authored repository configuration and may be committed when its exclusions are shared project policy. The native Rust adapter honors `.lexiconignore` during both `Cargo.toml` manifest discovery and `.rs` source discovery, and filters `cargo metadata` packages against accepted manifests (note that Cargo itself still reads workspace members declared in an active root `Cargo.toml`, so an invalid ignored workspace member can still fail `cargo metadata`).
 
 `CURRENT` names the published immutable snapshot. Readers resolve it and then read the referenced manifest and objects. `source-state-v1` tracks racy-stat-guarded file stamps and SHA-256 content hashes directly against the working tree without duplicating source files into `.lexicon/repo/` (legacy `.lexicon/repo/` mirrors upgrade cleanly on the next scan).
 

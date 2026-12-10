@@ -51,6 +51,9 @@ pub(crate) fn comparable_path(path: &Path) -> String {
 }
 
 pub(crate) fn source_path_for(context: &Context, candidate: &Path) -> Option<PathBuf> {
+    if context.sources.contains_key(candidate) {
+        return Some(candidate.to_path_buf());
+    }
     let candidate = comparable_path(candidate);
     context
         .sources
