@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::repository::IgnorePolicy;
 use crate::{AdapterMode, AdapterRequest, Analysis, FACT_SCHEMA_VERSION, FactHeader};
 
 use super::contract::Facts;
@@ -12,8 +13,9 @@ use super::{
 };
 
 pub(crate) fn analyze(repo: &Path, request: &AdapterRequest) -> Result<Analysis> {
+    let policy = IgnorePolicy::load(repo)?;
     let phase = crate::perf::start();
-    let metadata = discovery::load_metadata(repo)?;
+    let metadata = discovery::load_metadata(repo, &policy)?;
     if let Some(phase) = phase {
         crate::perf::emit(
             "rust.metadata",
@@ -23,8 +25,13 @@ pub(crate) fn analyze(repo: &Path, request: &AdapterRequest) -> Result<Analysis>
     }
     let repository = discovery::repository_identity(repo, &metadata);
     let phase = crate::perf::start();
-    let sources =
-        parser::parse_sources(repo, request.workers, request.shards, request.merge_fan_in)?;
+    let sources = parser::parse_sources(
+        repo,
+        &policy,
+        request.workers,
+        request.shards,
+        request.merge_fan_in,
+    )?;
     if let Some(phase) = phase {
         crate::perf::emit(
             "rust.parse",
