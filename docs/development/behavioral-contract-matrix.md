@@ -49,6 +49,7 @@ The matrix protects independently usable component boundaries, immutable publica
 | `arcana.query.v1` capabilities required by consumers are negotiated before a combined build is accepted | root workflow protocol verification |
 | Lexicon and Arcana remain independently installable | workflow packaging/install smoke tests |
 | Combined release bundles contain L+A executables, Lexicon adapters, the production L+A skill, installer, and legal metadata | `scripts/test_workflow.py` |
+| macOS release archives run all three CLI entry points after extraction on the matching native runner | macOS matrix jobs in `.github/workflows/release.yml` |
 | The production L+A skill uses installed repository state and contains no benchmark-only environment contract | Pitlord repository policy and workflow smoke tests |
 | Active release surfaces do not build, install, or publish Grimoire | Pitlord repository policy and workflow smoke tests |
 | Root, Lexicon, and Arcana documentation trees pass without baselines | shared documentation policy and `scripts/check_docs.py` |

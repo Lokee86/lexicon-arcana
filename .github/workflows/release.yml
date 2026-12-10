@@ -10,24 +10,44 @@ on:
         required: true
         default: "0.3.2"
         type: string
+      artifact_tag:
+        description: Existing version tag to build as artifacts without publishing
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: linux-x86_64
           - os: windows-latest
             target: windows-x86_64
+          - os: macos-15
+            target: darwin-aarch64
+            workers: 3
+          - os: macos-15-intel
+            target: darwin-x86_64
     runs-on: ${{ matrix.os }}
     steps:
+      - id: release
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.artifact_tag || inputs.version || github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          version="${RELEASE_VERSION#v}"
+          [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "archive=dist-${TARGET}/${version}/lexicon-arcana-bundle-${version}-${TARGET}.zip" >> "${GITHUB_OUTPUT}"
       - uses: actions/checkout@v6
         with:
           path: source
+          ref: ${{ inputs.artifact_tag && format('refs/tags/v{0}', steps.release.outputs.version) || github.sha }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -47,25 +67,33 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build in-repo Rust Pitlord
         working-directory: source
-        run: cargo build --release --locked -p pitlord-cli
-      - id: release
-        shell: bash
-        working-directory: source
-        run: |
-          version="${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}"
-          version="${version#v}"
-          [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+        run: cargo build --release --locked -p pitlord-cli --jobs "${{ matrix.workers || 4 }}"
       - name: Build and package release
         working-directory: source
-        run: python scripts/workflow.py release --version "${{ steps.release.outputs.version }}" --output "dist-${{ matrix.target }}" --jobs 4
+        run: python scripts/workflow.py release --version "${{ steps.release.outputs.version }}" --output "dist-${{ matrix.target }}" --jobs "${{ matrix.workers || 4 }}"
+      - name: Smoke-test extracted macOS bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: source
+        env:
+          BUNDLE: ${{ steps.release.outputs.archive }}
+        run: |
+          unpacked="$(mktemp -d)"
+          unzip -q "$BUNDLE" -d "$unpacked"
+          "$unpacked/bin/lexicon" version
+          "$unpacked/bin/arcana" --version
+          "$unpacked/bin/pitlord" version
       - uses: actions/upload-artifact@v6
         with:
           name: lexicon-arcana-${{ matrix.target }}
-          path: source/dist-${{ matrix.target }}/${{ steps.release.outputs.version }}/lexicon-arcana-bundle-*.zip
+          path: source/${{ steps.release.outputs.archive }}
+          if-no-files-found: error
 
   publish:
+    if: ${{ !inputs.artifact_tag }}
     needs: build
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v7
@@ -74,9 +102,10 @@ jobs:
           merge-multiple: true
       - id: release
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
         run: |
-          version="${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}"
-          version="${version#v}"
+          version="${RELEASE_VERSION#v}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "tag=v${version}" >> "${GITHUB_OUTPUT}"
       - name: Create checksums

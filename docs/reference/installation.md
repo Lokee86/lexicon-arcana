@@ -29,6 +29,8 @@ Place `lexicon-cli/target/release/lexicon` and `arcana/target/release/arcana` on
 
 The shared `scripts/workflow.py` build/release path packages the Rust Lexicon binary, adapters, production skill, and Arcana together.
 
+[GitHub Releases](https://github.com/Lokee86/warlock-toolchain/releases/latest) provides macOS bundles for Apple Silicon (`darwin-aarch64`) and Intel (`darwin-x86_64`), plus Windows and Linux x86-64 bundles.
+
 ## Component selection
 
 Lexicon and Arcana may be built and installed independently:

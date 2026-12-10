@@ -153,9 +153,17 @@ Archives use sorted entries and fixed timestamps for deterministic packaging. Lo
 
 ## GitHub release workflow
 
-`.github/workflows/release.yml` builds Windows x86_64 and Linux x86_64 combined bundles on version tags or manual dispatch (default `0.3.2`). It checks out only this repository, installs Go 1.26 (for `lexicon/adapters/go-semantic/`), .NET 8 SDK (for `lexicon/adapters/csharp/`), Node 22 (for `lexicon/adapters/typescript/`), and Rust (for `lexicon`, `arcana`, and in-repo `pitlord`), runs the same root release workflow, and uploads `lexicon-arcana-bundle-*` artifacts.
+`.github/workflows/release.yml` builds combined bundles on version tags or manual dispatch (default `0.3.2`). The matrix runs natively on Windows and Linux x86-64, macOS Apple Silicon (`darwin-aarch64`), and macOS Intel (`darwin-x86_64`). It checks out only this repository, installs Go 1.26 (for `lexicon/adapters/go-semantic/`), .NET 8 SDK (for `lexicon/adapters/csharp/`), Node 22 (for `lexicon/adapters/typescript/`), and Rust (for `lexicon`, `arcana`, and in-repo `pitlord`), runs the same root release workflow, and uploads `lexicon-arcana-bundle-*` artifacts.
 
-GitHub releases are titled `Lexicon + Arcana <version>`.
+The macOS jobs extract the ZIP and exercise all three CLI entry points before uploading it. The publish job attaches the ZIPs and a combined SHA-256 manifest to the GitHub release.
+
+Set the optional `artifact_tag` input to build from an existing version tag without publishing.
+
+```bash
+gh workflow run release.yml -f artifact_tag=v0.3.2
+```
+
+GitHub releases are titled `Warlock Toolchain <version>`.
 
 ## Release verification
 

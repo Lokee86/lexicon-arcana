@@ -46,7 +46,7 @@ while preserving full answer quality and source grounding. *(Task-specific bench
 
 ### 1. Install
 
-**Pre-built binaries (Windows x86_64 & Linux x86_64):** download the latest bundle from [GitHub Releases](https://github.com/Lokee86/warlock-toolchain/releases/latest) (`lexicon`, `arcana`, `pitlord`, packaged language adapters, and the agent `SKILL.md` included).
+**Pre-built binaries (Windows and Linux x86-64, macOS Apple Silicon and Intel):** download the latest bundle from [GitHub Releases](https://github.com/Lokee86/warlock-toolchain/releases/latest) (`lexicon`, `arcana`, `pitlord`, packaged language adapters, and the agent `SKILL.md` included).
 
 **Or build from source** (single Rust Cargo workspace):
 
