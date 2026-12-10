@@ -228,12 +228,10 @@ impl SourceState {
             #[cfg(not(windows))]
             if relative.to_string_lossy().contains('\\') {
                 force_full_scan = true;
-                continue;
             }
             let normalized = relative.to_string_lossy().replace('\\', "/");
             if is_ignore_file(&normalized) {
                 force_full_scan = true;
-                continue;
             }
             #[cfg(windows)]
             if has_case_variant_key(&entries, &normalized) {
@@ -249,9 +247,7 @@ impl SourceState {
                         continue;
                     }
                     #[cfg(not(windows))]
-                    if ancestor_norm.contains('/')
-                        && ancestor_dir_has_backslash_entry(&repository, &ancestor_rel)
-                    {
+                    if ancestor_dir_has_backslash_entry(&repository, &ancestor_rel) {
                         force_full_scan = true;
                         continue;
                     }
@@ -268,9 +264,7 @@ impl SourceState {
                 Ok(meta) => meta,
                 Err(error) if is_missing_path_error(&error) => {
                     #[cfg(not(windows))]
-                    if normalized.contains('/')
-                        && ancestor_dir_has_backslash_entry(&repository, &relative)
-                    {
+                    if ancestor_dir_has_backslash_entry(&repository, &relative) {
                         force_full_scan = true;
                         continue;
                     }
@@ -280,7 +274,7 @@ impl SourceState {
                 Err(error) => return Err(error.into()),
             };
             if is_symlink_or_reparse(&metadata) {
-                if symlink_escapes_root(&full, &canonical_root) {
+                if symlink_escapes_root(&full, &repository, &canonical_root) {
                     return Err(outside_repository_error(raw, &repository));
                 }
                 remove_entry_or_subtree(&mut entries, &normalized);
@@ -292,10 +286,7 @@ impl SourceState {
                 force_full_scan = true;
                 continue;
             }
-            if !metadata.file_type().is_file()
-                || policy.ignored(&full, false)
-                || for_path(&normalized).is_empty()
-            {
+            if !metadata.file_type().is_file() {
                 remove_entry_or_subtree(&mut entries, &normalized);
                 continue;
             }
@@ -306,16 +297,26 @@ impl SourceState {
             }
             #[cfg(windows)]
             {
-                let canonical_norm = resolved
+                let canonical_rel = resolved
                     .strip_prefix(&canonical_root)
-                    .map_err(|_| outside_repository_error(raw, &repository))?
-                    .to_string_lossy()
-                    .replace('\\', "/");
+                    .map_err(|_| outside_repository_error(raw, &repository))?;
+                let canonical_norm = canonical_rel.to_string_lossy().replace('\\', "/");
+                let canonical_full = repository.join(canonical_rel);
+                if policy.ignored(&canonical_full, false) || for_path(&canonical_norm).is_empty() {
+                    remove_entry_or_subtree(&mut entries, &canonical_norm);
+                    remove_entry_or_subtree(&mut entries, &normalized);
+                    continue;
+                }
                 if canonical_norm != normalized {
                     explicit_paths.insert(canonical_norm);
                     force_full_scan = true;
                     continue;
                 }
+            }
+            #[cfg(not(windows))]
+            if policy.ignored(&full, false) || for_path(&normalized).is_empty() {
+                remove_entry_or_subtree(&mut entries, &normalized);
+                continue;
             }
             explicit_paths.insert(normalized.clone());
             if !force_full_scan {
@@ -444,6 +445,9 @@ fn hash_files_parallel(
     })
 }
 
+/// Hashes a single repository file with best-effort lexical, canonical, and open-handle
+/// containment checks for local non-adversarial working trees (not kernel-enforced `openat2`
+/// isolation against concurrent local symlink races).
 fn hash_one(
     canonical_root: &Path,
     (normalized, path, stamp): &(String, PathBuf, Option<FileStamp>),
@@ -738,7 +742,7 @@ fn check_ancestors(
             Err(error) => return Err(error.into()),
         };
         if is_symlink_or_reparse(&meta) {
-            if symlink_escapes_root(&current, canonical_root) {
+            if symlink_escapes_root(&current, repository, canonical_root) {
                 return Err(outside_repository_error(raw, repository));
             }
             return Ok(AncestorState::MissingOrSymlink(current_rel));
@@ -764,7 +768,7 @@ fn is_symlink_or_reparse(metadata: &fs::Metadata) -> bool {
     }
 }
 
-fn symlink_escapes_root(link_path: &Path, canonical_root: &Path) -> bool {
+fn symlink_escapes_root(link_path: &Path, repository: &Path, canonical_root: &Path) -> bool {
     match fs::canonicalize(link_path) {
         Ok(resolved) => !resolved.starts_with(canonical_root),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -772,35 +776,48 @@ fn symlink_escapes_root(link_path: &Path, canonical_root: &Path) -> bool {
                 return true;
             };
             let lexical = if target.is_absolute() {
-                crate::config::clean_path(&target)
+                let cleaned = crate::config::clean_path(&target);
+                if let Ok(rel) = cleaned.strip_prefix(canonical_root) {
+                    canonical_root.join(rel)
+                } else if let Ok(rel) = cleaned.strip_prefix(repository) {
+                    canonical_root.join(rel)
+                } else {
+                    return true;
+                }
             } else {
-                let parent = link_path.parent().unwrap_or(canonical_root);
-                crate::config::clean_path(&parent.join(&target))
+                let Some(parent) = link_path.parent() else {
+                    return true;
+                };
+                let Ok(canonical_parent) = fs::canonicalize(parent) else {
+                    return true;
+                };
+                if !canonical_parent.starts_with(canonical_root) {
+                    return true;
+                }
+                crate::config::clean_path(&canonical_parent.join(&target))
             };
-            let Some(resolved) = canonicalize_longest_prefix(&lexical) else {
+            let Ok(rel_target) = lexical.strip_prefix(canonical_root) else {
                 return true;
             };
-            !resolved.starts_with(canonical_root)
+            // Walk every component inside canonical_root with symlink_metadata; fail closed
+            // if any component is itself a symlink/reparse point (chained dangling symlink).
+            let mut cur = canonical_root.to_path_buf();
+            for component in rel_target.components() {
+                cur.push(component.as_os_str());
+                match fs::symlink_metadata(&cur) {
+                    Ok(meta) => {
+                        if is_symlink_or_reparse(&meta) {
+                            return true;
+                        }
+                    }
+                    Err(err) if is_missing_path_error(&err) => return false,
+                    Err(_) => return true,
+                }
+            }
+            false
         }
         Err(_) => true,
     }
-}
-
-fn canonicalize_longest_prefix(path: &Path) -> Option<PathBuf> {
-    let mut existing = path.to_path_buf();
-    let mut tail = Vec::new();
-    while !existing.exists() {
-        let name = existing.file_name()?.to_os_string();
-        tail.push(name);
-        if !existing.pop() {
-            return None;
-        }
-    }
-    let mut resolved = fs::canonicalize(&existing).ok()?;
-    for part in tail.into_iter().rev() {
-        resolved.push(part);
-    }
-    Some(crate::config::clean_path(&resolved))
 }
 
 #[cfg(not(windows))]
@@ -1290,6 +1307,48 @@ mod tests {
         assert_eq!(targeted_rev.state.entries, full_rev.state.entries);
         assert!(targeted_rev.state.entries.contains_key("pkg/sub/b.py"));
 
+        // Top-level deletion of pkg while literal pkg\sub survives must not prune pkg\sub/b.py.
+        fs::remove_dir_all(repo.join("pkg")).unwrap();
+        let targeted_top =
+            SourceState::scan_paths(&repo, &both.state, &[PathBuf::from("pkg")]).unwrap();
+        let full_top = SourceState::scan(&repo, Some(&both.state)).unwrap();
+        assert_eq!(targeted_top.state.entries, full_top.state.entries);
+        assert!(targeted_top.state.entries.contains_key("pkg/sub/b.py"));
+
+        // Same-size, same-mtime edit inside literal pkg\sub/b.py notified via scan_paths must
+        // still be detected rather than stat-skipped.
+        use std::time::{Duration, SystemTime};
+        let b_path = repo.join(r"pkg\sub").join("b.py");
+        let mtime = SystemTime::now() - Duration::from_secs(10);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&b_path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        let settled = SourceState::scan(&repo, None).unwrap();
+        fs::write(&b_path, "b = 9\n").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&b_path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        let edited = SourceState::scan_paths(
+            &repo,
+            &settled.state,
+            &[PathBuf::from(r"pkg\sub").join("b.py")],
+        )
+        .unwrap();
+        assert!(
+            edited
+                .changes
+                .iter()
+                .any(|c| c.status == "M" && c.new == "pkg/sub/b.py"),
+            "expected M change for literal-backslash file, got: {:?}",
+            edited.changes
+        );
+
         let _ = fs::remove_dir_all(&repo);
     }
 
@@ -1320,11 +1379,24 @@ mod tests {
         assert!(added.state.entries.contains_key("Pkg/new.py"));
         assert!(!added.state.entries.contains_key("pkg/new.py"));
 
+        // Creating a new file under Target (whose lowercase matches built-in ignored dir
+        // "target") and notifying lowercase target/new.py must filter using canonical on-disk
+        // casing and include Target/new.py just like full discovery.
+        fs::create_dir_all(repo.join("Target")).unwrap();
+        fs::write(repo.join("Target/new.py"), "t = 1\n").unwrap();
+        let target_added =
+            SourceState::scan_paths(&repo, &added.state, &[PathBuf::from("target/new.py")])
+                .unwrap();
+        assert!(target_added.state.entries.contains_key("Target/new.py"));
+
         // Uppercase .LEXICONIGNORE must still trigger ignore-file full-scan fallback.
         fs::write(repo.join(".LEXICONIGNORE"), "keep.py\n").unwrap();
-        let ignored =
-            SourceState::scan_paths(&repo, &added.state, &[PathBuf::from(".LEXICONIGNORE")])
-                .unwrap();
+        let ignored = SourceState::scan_paths(
+            &repo,
+            &target_added.state,
+            &[PathBuf::from(".LEXICONIGNORE")],
+        )
+        .unwrap();
         assert!(!ignored.state.entries.contains_key("keep.py"));
 
         let _ = fs::remove_dir_all(&repo);
@@ -1362,6 +1434,19 @@ mod tests {
         assert!(
             err.to_string().contains("outside repository"),
             "expected outside-repository error for dangling external symlink, got: {err}"
+        );
+
+        // Chained dangling symlink (hop1.py -> hop2.py -> ../outside_missing.py) must fail closed.
+        let hop2 = repo.join("hop2.py");
+        let hop1 = repo.join("hop1.py");
+        std::os::unix::fs::symlink(Path::new("../outside_missing.py"), &hop2).unwrap();
+        std::os::unix::fs::symlink(Path::new("hop2.py"), &hop1).unwrap();
+        let chained_err =
+            SourceState::scan_paths(&repo, &initial.state, &[PathBuf::from("hop1.py")])
+                .unwrap_err();
+        assert!(
+            chained_err.to_string().contains("outside repository"),
+            "expected outside-repository error for chained dangling symlink, got: {chained_err}"
         );
 
         let _ = fs::remove_dir_all(&root);
