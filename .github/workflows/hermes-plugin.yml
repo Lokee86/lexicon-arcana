@@ -1,0 +1,82 @@
+name: Hermes plugin
+
+on:
+  push:
+    paths:
+      - "integrations/hermes/**"
+      - "scripts/hermes_catalog_entry.py"
+      - "tests/test_hermes_warlock.py"
+      - ".github/workflows/hermes-plugin.yml"
+  pull_request:
+    paths:
+      - "integrations/hermes/**"
+      - "scripts/hermes_catalog_entry.py"
+      - "tests/test_hermes_warlock.py"
+      - ".github/workflows/hermes-plugin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+            sha256: 6033b0c7e7710f2993346f32efa6e264514cd8408fb4f35981297c85ba0efa26
+          - os: windows-latest
+            target: windows-x86_64
+            sha256: 73031451bae22587563161f124e439213dea1ce9a3d0d380091e5d8595a7717e
+          - os: macos-15
+            target: darwin-aarch64
+            sha256: ae35d3a56506a24f675401b9acc790c0250dd179a7a71fbcb23e25124d9c6414
+          - os: macos-15-intel
+            target: darwin-x86_64
+            sha256: 7d14ae165f133ff88dae253942a4ca95553c2f873d41c35b2204addef8c311ee
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: NousResearch/hermes-agent
+          ref: 2e0157dd930767521e3f9ed1a7f61a7b59a0576d # v1.0.0
+          path: build/hermes-source
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        with:
+          version: "0.13.9"
+      - name: Verify and unpack the official Warlock bundle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+          EXPECTED_SHA256: ${{ matrix.sha256 }}
+        run: |
+          archive="lexicon-arcana-bundle-0.4.0-$TARGET.zip"
+          gh release download v0.4.0 --repo Lokee86/warlock-toolchain --pattern "$archive" --dir build
+          python -c 'import hashlib, pathlib, sys; digest=hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(); sys.exit(digest != sys.argv[2])' "build/$archive" "$EXPECTED_SHA256"
+          unzip -q "build/$archive" -d build/hermes-warlock
+      - name: Prepare pinned Hermes
+        shell: bash
+        run: |
+          uv sync --project build/hermes-source --python 3.13 --locked --no-dev --extra mcp
+      - name: Validate the portable catalogue package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export HERMES_HOME="$(python -c 'from pathlib import Path; print(Path("build/hermes-validator").resolve())')"
+          python scripts/hermes_catalog_entry.py "$(git rev-parse HEAD)" > build/warlock.yaml
+          uv run --project build/hermes-source --no-sync hermes plugins validate integrations/hermes --install-deps --catalog-entry build/warlock.yaml
+      - name: Test MCP operations and stock Hermes discovery
+        shell: bash
+        run: |
+          export WARLOCK_TEST_BUNDLE="$(python -c 'from pathlib import Path; print(Path("build/hermes-warlock").resolve())')"
+          export WARLOCK_TEST_HERMES=1
+          uv run --project build/hermes-source --no-sync python -m unittest discover -s tests -p test_hermes_warlock.py -v

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "warlock": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--offline",
+        "--no-project",
+        "--no-python-downloads",
+        "${PLUGIN_ROOT}/launch.py"
+      ],
+      "cwd": "${PLUGIN_DATA}",
+      "env": {
+        "WARLOCK_REPO": "${WARLOCK_REPO}",
+        "WARLOCK_HOME": "${WARLOCK_HOME}",
+        "WARLOCK_EMBEDDING_ENDPOINT": "${WARLOCK_EMBEDDING_ENDPOINT}",
+        "WARLOCK_CONSUMER_PRESETS": "${WARLOCK_CONSUMER_PRESETS}"
+      }
+    }
+  }
+}

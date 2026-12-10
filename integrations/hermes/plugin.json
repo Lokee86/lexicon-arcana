@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "warlock",
+  "version": "0.1.0",
+  "description": "Local repository intelligence and architecture policy with Lexicon, Arcana, and Pitlord.",
+  "author": {
+    "name": "Lokee86"
+  },
+  "repository": "https://github.com/Lokee86/warlock-toolchain",
+  "license": "Apache-2.0",
+  "extensions": {
+    "com.nousresearch.hermes": {
+      "servers": {
+        "warlock": {
+          "timeout": 600
+        }
+      }
+    }
+  }
+}

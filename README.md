@@ -122,6 +122,8 @@ The release bundle ships [`skills/lexicon-arcana/SKILL.md`](skills/lexicon-arcan
 
 Warlock v0.4.0 bundles include the local stdio server with 58 repository tools. [Configure Warlock MCP](docs/reference/warlock-mcp.md)
 
+The Hermes plugin connects to this server and adds five workflow skills. [Hermes setup](integrations/hermes/README.md)
+
 ---
 
 ## How It Fits Together

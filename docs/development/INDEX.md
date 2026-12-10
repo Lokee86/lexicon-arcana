@@ -8,6 +8,7 @@ Development documentation defines current L+A verification/release practice and 
 - [Architecture verification](architecture-verification.md) — Pitlord and focused component/workflow gates.
 - [Behavioral contract matrix](behavioral-contract-matrix.md) — active L+A invariants and protecting tests.
 - [Release workflow](release-workflow.md) — root L+A build, install, packaging, protocol verification, and release artifacts.
+- [Hermes Warlock plugin](hermes-plugin.md) — package, verification, and catalogue submission.
 - [Testing and benchmarks](testing-and-benchmarks.md) — component/evaluation procedures and retained report artifacts.
 - [Arcana Lexicon ingestion heap baseline](arcana-lexicon-ingestion-heap-baseline-2026-09-28.md) — frozen pre-refactor heap, allocation, fixture, and artifact-oracle measurements for the bounded-memory ingestion refactor.
 - [Arcana Lexicon ingestion final memory gate](../../arcana/evaluation/results/hermes-arcana-final-gate-2026-09-28/report.md) — bounded-memory refactor evidence for the frozen fixture; rerun verification after integration.
