@@ -1,0 +1,927 @@
+[
+  {
+    "name": "warlock_status",
+    "description": "Report the authorized checkout, backend versions, adapters, and current snapshots.",
+    "handler": "status",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_help",
+    "description": "Read the Warlock manual, skill guidance, or a tool's exact argument schema.",
+    "handler": "help",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "topic": {"type": "string", "description": "Use manual, tools, a skill name, or a tool name.", "minLength": 1, "maxLength": 1024}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_doctor",
+    "description": "Check Lexicon state, adapter configuration, and consumer definitions.",
+    "handler": "lexicon",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_init",
+    "description": "Index the authorized repository with Lexicon and publish its Arcana graph.",
+    "handler": "lexicon",
+    "effect": "create the index, analyze repository code, and sync Arcana",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "languages": {"type": "array", "description": "Lexicon language names, or all for automatic selection.", "items": {"type": "string", "description": "Language name.", "minLength": 1, "maxLength": 1024, "pattern": "^[a-zA-Z0-9+#_-]+$"}, "minItems": 1, "maxItems": 24}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_scan",
+    "description": "Refresh Lexicon incrementally and sync Arcana from the resulting snapshot.",
+    "handler": "lexicon",
+    "effect": "analyze changes, update generated state, and run approved consumers",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_rebuild",
+    "description": "Force a rebuild for all or selected enabled languages.",
+    "handler": "lexicon",
+    "effect": "rebuild generated state and run approved consumers",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "languages": {"type": "array", "description": "Lexicon language names, or all for automatic selection.", "items": {"type": "string", "description": "Language name.", "minLength": 1, "maxLength": 1024, "pattern": "^[a-zA-Z0-9+#_-]+$"}, "minItems": 1, "maxItems": 24}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_languages",
+    "description": "List the enabled Lexicon languages.",
+    "handler": "lexicon",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_set_languages",
+    "description": "Set enabled languages and republish both indexes.",
+    "handler": "lexicon",
+    "effect": "update language configuration, rescan, and sync Arcana",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "languages": {"type": "array", "description": "Lexicon language names, or all for automatic selection.", "items": {"type": "string", "description": "Language name.", "minLength": 1, "maxLength": 1024, "pattern": "^[a-zA-Z0-9+#_-]+$"}, "minItems": 1, "maxItems": 24}
+      },
+      "required": ["languages"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_find",
+    "description": "Find declarations and semantic facts in a published Lexicon snapshot.",
+    "handler": "lookup",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {"type": "string", "description": "Lexicon symbol ID, qualified name, or unique short name.", "minLength": 1, "maxLength": 1024, "pattern": "^[^-\\x00]"},
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200},
+        "kind": {"type": "string", "description": "Upstream node kind.", "minLength": 1, "maxLength": 80},
+        "language": {"type": "string", "description": "Lexicon language name.", "minLength": 1, "maxLength": 1024},
+        "path": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "include_locals": {"type": "boolean", "description": "Include variables and parameters."}
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_show",
+    "description": "Inspect one declaration, owner, source span, and attributes.",
+    "handler": "lookup",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "selector": {"type": "string", "description": "Lexicon symbol ID, qualified name, or unique short name.", "minLength": 1, "maxLength": 1024, "pattern": "^[^-\\x00]"},
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80}
+      },
+      "required": ["selector"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_refs",
+    "description": "List incoming and outgoing semantic references, including unresolved evidence.",
+    "handler": "lookup",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "selector": {"type": "string", "description": "Lexicon symbol ID, qualified name, or unique short name.", "minLength": 1, "maxLength": 1024, "pattern": "^[^-\\x00]"},
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["selector"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_calls",
+    "description": "List direct callers, callees, and unresolved calls.",
+    "handler": "lookup",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "selector": {"type": "string", "description": "Lexicon symbol ID, qualified name, or unique short name.", "minLength": 1, "maxLength": 1024, "pattern": "^[^-\\x00]"},
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["selector"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_export",
+    "description": "Export normalized facts from a published Lexicon snapshot to profile artifacts.",
+    "handler": "lexicon",
+    "effect": "write fact export files",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "languages": {"type": "array", "description": "Lexicon language names, or all for automatic selection.", "items": {"type": "string", "description": "Language name.", "minLength": 1, "maxLength": 1024, "pattern": "^[a-zA-Z0-9+#_-]+$"}, "minItems": 1, "maxItems": 24}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_gc_preview",
+    "description": "Preview garbage collection while respecting retained snapshots and pins.",
+    "handler": "lexicon",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "retain": {"type": "integer", "description": "Recent snapshots to keep. Defaults to 20.", "minimum": 0, "maximum": 10000}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_gc_apply",
+    "description": "Apply a reviewed garbage collection preview.",
+    "handler": "lexicon",
+    "effect": "delete unreachable Lexicon snapshots and objects",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "retain": {"type": "integer", "description": "Same retention count used for the preview.", "minimum": 0, "maximum": 10000},
+        "preview": {"type": "string", "description": "Review token returned by lexicon_gc_preview.", "minLength": 1, "maxLength": 1024, "pattern": "^[0-9a-f]{64}$"}
+      },
+      "required": ["preview"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_watch_status",
+    "description": "Report whether this Warlock connection owns a Lexicon watcher.",
+    "handler": "watch",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_watch_start",
+    "description": "Start a repository watcher owned by this Warlock session.",
+    "handler": "watch",
+    "effect": "start a session-owned indexing process which can run approved consumers",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "debounce_ms": {"type": "integer", "description": "Debounce window in milliseconds. Omit for the Lexicon default.", "minimum": 1, "maximum": 60000},
+        "reconcile_ms": {"type": "integer", "description": "Reconciliation interval in milliseconds. Omit for the Lexicon default.", "minimum": 1, "maximum": 600000}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_watch_stop",
+    "description": "Stop the watcher owned by this Warlock session.",
+    "handler": "watch",
+    "effect": "stop the session-owned indexing process",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_consumer_list",
+    "description": "List registered snapshot consumers and available operator presets.",
+    "handler": "consumer",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_consumer_add",
+    "description": "Register a consumer preset chosen by the operator.",
+    "handler": "consumer",
+    "effect": "register an operator-configured executable",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "description": "Name of an existing consumer or an operator-configured preset.", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$"}
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_consumer_remove",
+    "description": "Remove a named snapshot consumer and its registration state.",
+    "handler": "consumer",
+    "effect": "remove a snapshot consumer",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "description": "Name of an existing consumer or an operator-configured preset.", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$"}
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_lexicon_consumer_run",
+    "description": "Run an approved consumer against a selected published snapshot.",
+    "handler": "consumer",
+    "effect": "execute an operator-approved snapshot consumer",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "description": "Name of an existing consumer or an operator-configured preset.", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80}
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_sync",
+    "description": "Synchronize Arcana from the current published Lexicon facts.",
+    "handler": "arcana",
+    "effect": "publish graph state and optionally register the built-in Arcana consumer",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "register_consumer": {"type": "boolean", "description": "Register the approved Arcana executable as a Lexicon consumer."}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_capabilities",
+    "description": "Report the published graph's query protocol and supported operations.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_stats",
+    "description": "Summarize the graph, relationship types, and unresolved coverage.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_search_nodes",
+    "description": "Search graph nodes by ranked text match.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "query": {"type": "string", "description": "Node search text.", "minLength": 1, "maxLength": 1024},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_resolve_symbol",
+    "description": "Resolve a graph symbol to its candidate nodes.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "name": {"type": "string", "description": "Symbol name.", "minLength": 1, "maxLength": 1024},
+        "kind": {"type": "string", "description": "Upstream node kind.", "minLength": 1, "maxLength": 80},
+        "path": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_resolve_file",
+    "description": "Resolve graph nodes associated with a file.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "path": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_list_nodes",
+    "description": "Page through graph nodes in a scope.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "kind": {"type": "string", "description": "Upstream node kind.", "minLength": 1, "maxLength": 80},
+        "path_prefix": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "offset": {"type": "integer", "description": "Offset returned by the previous page.", "minimum": 0, "maximum": 4294967295},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_export_graph",
+    "description": "Return a bounded page of graph nodes and edges.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "path_prefix": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "offset": {"type": "integer", "description": "Offset returned by the previous page.", "minimum": 0, "maximum": 4294967295},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200},
+        "pinned_node_ids": {"type": "array", "description": "Entry point node IDs from the selected snapshot.", "items": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295}, "minItems": 1, "maxItems": 50}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_neighbors",
+    "description": "List incoming or outgoing graph relationships.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "node_id": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295},
+        "direction": {"type": "string", "description": "Relationship direction.", "enum": ["incoming", "outgoing"]},
+        "relation": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80},
+        "relations": {"type": "array", "description": "Relationship kinds to include.", "items": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80}, "minItems": 1, "maxItems": 50},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["snapshot", "node_id", "direction"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_paths",
+    "description": "Find bounded paths between two nodes.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "from_node_id": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295},
+        "to_node_id": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295},
+        "relations": {"type": "array", "description": "Relationship kinds to include.", "items": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80}, "minItems": 1, "maxItems": 50},
+        "max_depth": {"type": "integer", "description": "Maximum traversal depth.", "minimum": 1, "maximum": 64},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["snapshot", "from_node_id", "to_node_id"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_reachability",
+    "description": "List nodes reachable from selected call entry points.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "entry_node_ids": {"type": "array", "description": "Entry point node IDs from the selected snapshot.", "items": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295}, "minItems": 1, "maxItems": 50},
+        "include_possible": {"type": "boolean", "description": "Include possible call targets as well as definite ones."},
+        "max_depth": {"type": "integer", "description": "Maximum traversal depth.", "minimum": 1, "maximum": 64},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["snapshot", "entry_node_ids"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_impact",
+    "description": "Find transitive dependents of a selected graph node.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "node_id": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295},
+        "relations": {"type": "array", "description": "Relationship kinds to include.", "items": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80}, "minItems": 1, "maxItems": 50},
+        "max_depth": {"type": "integer", "description": "Maximum traversal depth.", "minimum": 1, "maximum": 64},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["snapshot", "node_id"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_shortest_call_chain",
+    "description": "Find the shortest call chain between two nodes.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "from_node_id": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295},
+        "to_node_id": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295},
+        "include_possible": {"type": "boolean", "description": "Include possible call targets as well as definite ones."},
+        "max_depth": {"type": "integer", "description": "Maximum traversal depth.", "minimum": 1, "maximum": 64}
+      },
+      "required": ["snapshot", "from_node_id", "to_node_id"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_dead_symbols",
+    "description": "Find symbols unreachable from the selected entry points.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "entry_node_ids": {"type": "array", "description": "Entry point node IDs from the selected snapshot.", "items": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295}, "minItems": 1, "maxItems": 50},
+        "include_possible": {"type": "boolean", "description": "Include possible call targets as well as definite ones."},
+        "kinds": {"type": "array", "description": "Node kinds to consider.", "items": {"type": "string", "description": "Upstream node kind.", "minLength": 1, "maxLength": 80}, "minItems": 1, "maxItems": 50},
+        "max_depth": {"type": "integer", "description": "Maximum traversal depth.", "minimum": 1, "maximum": 64},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["snapshot", "entry_node_ids"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_operational_role",
+    "description": "Describe a node's callers, targets, relations, and optional reachability.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "node_id": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295},
+        "entry_node_ids": {"type": "array", "description": "Entry point node IDs from the selected snapshot.", "items": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295}, "minItems": 1, "maxItems": 50},
+        "include_possible": {"type": "boolean", "description": "Include possible call targets as well as definite ones."},
+        "max_depth": {"type": "integer", "description": "Maximum traversal depth.", "minimum": 1, "maximum": 64}
+      },
+      "required": ["snapshot", "node_id"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_architecture_summary",
+    "description": "Summarize communities and structural boundaries.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "path_prefix": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "relations": {"type": "array", "description": "Relationship kinds to include.", "items": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80}, "minItems": 1, "maxItems": 50},
+        "min_community_size": {"type": "integer", "description": "Minimum community size.", "minimum": 1, "maximum": 1000},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_unresolved",
+    "description": "Find unresolved graph relationships and their evidence.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "node_id": {"type": "integer", "description": "Arcana node ID from the selected snapshot.", "minimum": 0, "maximum": 4294967295},
+        "path": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "reason": {"type": "string", "description": "Upstream unresolved reason.", "minLength": 1, "maxLength": 1024},
+        "relation": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_diff",
+    "description": "Compare the selected graph with an earlier retained snapshot.",
+    "handler": "graph",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "other_snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["other_snapshot"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_import_facts",
+    "description": "Build a standalone graph with a supplied normalized fact file.",
+    "handler": "arcana",
+    "effect": "write a standalone snapshot artifact",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "facts": {"type": "string", "description": "Repository-relative fact file, or artifact:<id>/<file> from a Warlock export.", "minLength": 1, "maxLength": 1024},
+        "adapter": {"type": "string", "description": "Fact producer name.", "minLength": 1, "maxLength": 1024},
+        "adapter_version": {"type": "string", "description": "Fact producer version.", "minLength": 1, "maxLength": 1024}
+      },
+      "required": ["facts"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_update_facts",
+    "description": "Apply changed-file facts to an earlier graph as a standalone artifact.",
+    "handler": "arcana",
+    "effect": "write a new snapshot artifact",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "facts": {"type": "string", "description": "Repository-relative fact file, or artifact:<id>/<file> from a Warlock export.", "minLength": 1, "maxLength": 1024},
+        "changed_paths": {"type": "array", "description": "Changed repository-relative files.", "items": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024}, "minItems": 1, "maxItems": 50}
+      },
+      "required": ["snapshot", "facts", "changed_paths"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_query_packed",
+    "description": "Query a standalone packed graph with its TSV catalogue. For managed snapshots use the graph tools.",
+    "handler": "arcana",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "graph": {"type": "string", "description": "Repository-relative fact file, or artifact:<id>/<file> from a Warlock export.", "minLength": 1, "maxLength": 1024},
+        "catalogue": {"type": "string", "description": "Repository-relative fact file, or artifact:<id>/<file> from a Warlock export.", "minLength": 1, "maxLength": 1024},
+        "name": {"type": "string", "description": "Exact node name.", "minLength": 1, "maxLength": 1024},
+        "reverse": {"type": "boolean", "description": "Follow incoming relationships."},
+        "relation": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80}
+      },
+      "required": ["graph", "catalogue", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_benchmark",
+    "description": "Run a synthetic Arcana storage and query benchmark and save raw measurements.",
+    "handler": "arcana",
+    "effect": "run a synthetic benchmark and write measurement files",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "tier": {"type": "string", "description": "Synthetic corpus size.", "enum": ["small", "medium", "large", "stress"]},
+        "topology": {"type": "string", "description": "Synthetic topology.", "enum": ["modular", "entangled", "hub-heavy", "layered", "dense-subsystem"]},
+        "samples": {"type": "integer", "description": "Sample count.", "minimum": 1, "maximum": 100},
+        "queries": {"type": "integer", "description": "Query count.", "minimum": 1, "maximum": 10000},
+        "seed": {"type": "integer", "description": "Random seed.", "minimum": 0, "maximum": 4294967295}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_vectorize",
+    "description": "Build semantic graph vectors with the operator-configured embedding service.",
+    "handler": "arcana",
+    "effect": "send source-derived graph documents to the configured embedding endpoint and write vectors",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "batch_size": {"type": "integer", "description": "Documents per embedding request.", "minimum": 1, "maximum": 256},
+        "batch_concurrency": {"type": "integer", "description": "Parallel embedding requests.", "minimum": 1, "maximum": 8}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_arcana_semantic_query",
+    "description": "Search the semantic index using the operator-configured embedding service.",
+    "handler": "arcana",
+    "effect": "send the semantic search query to the configured embedding endpoint",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {"type": "string", "description": "Semantic search text.", "minLength": 1, "maxLength": 1024},
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_inspect",
+    "description": "Inspect architecture communities and boundaries.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "path_prefix": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "relations": {"type": "array", "description": "Relationship kinds to include.", "items": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80}, "minItems": 1, "maxItems": 50},
+        "min_community_size": {"type": "integer", "description": "Minimum community size.", "minimum": 1, "maximum": 1000},
+        "limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_scan",
+    "description": "Run deterministic architecture and semantic analyzers. Request Clippy explicitly for Rust linting.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "path_prefix": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "analyzers": {"type": "array", "description": "Analyzer IDs or group names.", "items": {"type": "string", "description": "Analyzer or group name.", "minLength": 1, "maxLength": 1024, "pattern": "^[a-z0-9_-]+$"}, "minItems": 1, "maxItems": 50},
+        "guard_analyzers": {"type": "array", "description": "Analyzer IDs to enforce.", "items": {"type": "string", "description": "Analyzer or group name.", "minLength": 1, "maxLength": 1024, "pattern": "^[a-z0-9_-]+$"}, "minItems": 1, "maxItems": 50},
+        "jobs": {"type": "integer", "description": "Parallel analyzer workers.", "minimum": 1, "maximum": 8},
+        "format": {"type": "string", "description": "Report format.", "enum": ["json", "sarif"]},
+        "save_report": {"type": "boolean", "description": "Save the full report in the profile artifact directory."}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_schema",
+    "description": "Read the versioned Pitlord policy or baseline schema.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "kind": {"type": "string", "description": "Schema kind.", "enum": ["policy", "baseline"]}
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_validate",
+    "description": "Validate a policy, baseline, or Homunculus document.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "kind": {"type": "string", "description": "Document type.", "enum": ["policy", "baseline", "homunculus-manifest", "homunculus-mutation"]},
+        "path": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024}
+      },
+      "required": ["kind", "path"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_check",
+    "description": "Evaluate repository policy and return findings and the gate outcome.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "policy": {"type": "string", "description": "Repository-relative path to a Pitlord JSON policy.", "minLength": 1, "maxLength": 1024},
+        "manifest": {"type": "string", "description": "Repository-relative path to a Homunculus JSON fixture manifest.", "minLength": 1, "maxLength": 1024},
+        "baseline": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "format": {"type": "string", "description": "Report format.", "enum": ["json", "sarif"]},
+        "save_report": {"type": "boolean", "description": "Save the full report in the profile artifact directory."}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_diff",
+    "description": "Compare policy diagnostics between snapshots.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "before": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "after": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "policy": {"type": "string", "description": "Repository-relative path to a Pitlord JSON policy.", "minLength": 1, "maxLength": 1024},
+        "full": {"type": "boolean", "description": "Evaluate the entire policy for both snapshots."},
+        "format": {"type": "string", "description": "Report format.", "enum": ["json", "sarif"]},
+        "save_report": {"type": "boolean", "description": "Save the full report in the profile artifact directory."}
+      },
+      "required": ["before", "policy"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_analyze",
+    "description": "Analyze ownership, dependencies and cycles among policy areas.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "policy": {"type": "string", "description": "Repository-relative path to a Pitlord JSON policy.", "minLength": 1, "maxLength": 1024},
+        "scope": {"type": "array", "description": "Source path prefixes.", "items": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024}, "minItems": 1, "maxItems": 50},
+        "scope_exclude": {"type": "array", "description": "Excluded source path prefixes.", "items": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024}, "minItems": 1, "maxItems": 50},
+        "relations": {"type": "array", "description": "Relationship kinds to include.", "items": {"type": "string", "description": "Upstream relationship kind, such as calls or reads-config.", "minLength": 1, "maxLength": 80}, "minItems": 1, "maxItems": 50},
+        "ownership_kinds": {"type": "array", "description": "Included node kinds.", "items": {"type": "string", "description": "Upstream node kind.", "minLength": 1, "maxLength": 80}, "minItems": 1, "maxItems": 50},
+        "example_limit": {"type": "integer", "description": "Maximum results returned.", "minimum": 1, "maximum": 200},
+        "format": {"type": "string", "description": "Report format.", "enum": ["json", "dot"]},
+        "save_report": {"type": "boolean", "description": "Save the full report in the profile artifact directory."}
+      },
+      "required": ["policy"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_baseline",
+    "description": "Preview a baseline for the current policy diagnostics as JSON.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "policy": {"type": "string", "description": "Repository-relative path to a Pitlord JSON policy.", "minLength": 1, "maxLength": 1024},
+        "manifest": {"type": "string", "description": "Repository-relative path to a Homunculus JSON fixture manifest.", "minLength": 1, "maxLength": 1024}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_generate",
+    "description": "Generate a candidate policy from a Homunculus fixture manifest.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "manifest": {"type": "string", "description": "Repository-relative path to a Homunculus JSON fixture manifest.", "minLength": 1, "maxLength": 1024}
+      },
+      "required": ["manifest"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_save",
+    "description": "Validate and save a reviewed Pitlord policy or baseline document.",
+    "handler": "save",
+    "effect": "write an authored policy or baseline file",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "kind": {"type": "string", "description": "Document type.", "enum": ["policy", "baseline"]},
+        "path": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "document": {"type": "object", "description": "Candidate JSON document from a preview or authored for review."},
+        "expected_sha256": {"type": "string", "description": "SHA-256 of the existing file when updating it. Omit to create a new file.", "minLength": 1, "maxLength": 1024, "pattern": "^[0-9a-f]{64}$"}
+      },
+      "required": ["kind", "path", "document"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_calibrate",
+    "description": "Evaluate the selected analyzer against a supplied calibration reference.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "snapshot": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "reference": {"type": "string", "description": "Relative path inside the selected checkout. Use forward slashes.", "minLength": 1, "maxLength": 1024},
+        "fail_on_mismatch": {"type": "boolean", "description": "Gate on calibration mismatch."},
+        "skip_revision_check": {"type": "boolean", "description": "Skip reference revision checks."}
+      },
+      "required": ["reference"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warlock_pitlord_verify_mutation",
+    "description": "Compare a supplied mutation manifest to two prepared snapshots.",
+    "handler": "pitlord",
+    "effect": null,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "manifest": {"type": "string", "description": "Repository-relative path to a Homunculus JSON fixture manifest.", "minLength": 1, "maxLength": 1024},
+        "before": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80},
+        "after": {"type": "string", "description": "Published sha256 snapshot ID or a returned Arcana artifact ID. Omit for current.", "minLength": 1, "maxLength": 80}
+      },
+      "required": ["manifest", "before", "after"],
+      "additionalProperties": false
+    }
+  }
+]

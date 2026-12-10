@@ -54,6 +54,7 @@ The matrix protects independently usable component boundaries, immutable publica
 | Active release surfaces do not build, install, or publish Grimoire | Pitlord repository policy and workflow smoke tests |
 | Root, Lexicon, and Arcana documentation trees pass without baselines | shared documentation policy and `scripts/check_docs.py` |
 | Historical Grimoire benchmark artifacts remain evidence, not current product contracts | ADR 0006 and documentation ownership rules |
+| Warlock requires approval for effectful tools, keeps published graph queries snapshot-bound, and rechecks reviewed policy inputs before writing | [Native Warlock workflow fixture](../../warlock-operations/tests/workflow.rs) |
 
 ## Release gates
 

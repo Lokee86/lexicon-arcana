@@ -11,5 +11,5 @@ pub use registry::{
     add_consumer_definition, list_consumer_paths, load_consumer_definition,
     remove_consumer_definition, validate_consumer_name,
 };
-pub use runner::{run_consumer, run_consumers};
+pub use runner::{run_consumer, run_consumers, run_definition};
 pub use state::{CONSUMER_STATE_VERSION, ConsumerSuccessState};

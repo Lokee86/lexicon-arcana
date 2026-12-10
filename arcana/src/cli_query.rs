@@ -1,8 +1,8 @@
 use std::fmt::Write as FmtWrite;
 
-use arcana::repository::{NodeFact, RelationKind, RepositoryCatalogue, edge_kind_to_relation};
-use arcana::storage::PackedGraph;
-use arcana::synthetic::NodeId;
+use crate::repository::{NodeFact, RelationKind, RepositoryCatalogue, edge_kind_to_relation};
+use crate::storage::PackedGraph;
+use crate::synthetic::NodeId;
 
 use crate::cli::QueryCommand;
 use crate::cli_commands::CliCommandError;

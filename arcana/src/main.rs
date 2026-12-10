@@ -1,33 +1,3 @@
-mod cli;
-mod cli_commands;
-mod cli_compile;
-mod cli_compile_compact;
-mod cli_protocol;
-mod cli_query;
-mod cli_sync;
-mod cli_sync_build;
-mod cli_sync_state;
-mod cli_update;
-mod cli_vectors;
-mod repository_state;
-
-#[cfg(test)]
-mod cli_sync_boundary_tests;
-#[cfg(test)]
-mod cli_sync_compact_test_support;
-#[cfg(test)]
-mod cli_sync_compact_tests;
-#[cfg(test)]
-mod cli_sync_differential_tests;
-#[cfg(test)]
-mod cli_sync_metadata_tests;
-#[cfg(test)]
-mod cli_sync_tests;
-#[cfg(test)]
-mod cli_tests;
-#[cfg(test)]
-mod cli_update_tests;
-
 use std::env;
 use std::fs::{self, File};
 use std::process::ExitCode;
@@ -35,6 +5,7 @@ use std::process::ExitCode;
 use arcana::benchmark::{
     BenchmarkCommand, BenchmarkConfig, benchmark_usage, run_mutation_benchmark,
 };
+use arcana::operator as cli;
 use arcana::{PROJECT_NAME, PROJECT_VERSION, about};
 
 fn main() -> ExitCode {
@@ -49,7 +20,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(cli::Command::Benchmark(arguments)) => run_benchmark_command(arguments),
-        Ok(cli::Command::ImportFacts(command)) => match cli_commands::run_import_facts(&command) {
+        Ok(cli::Command::ImportFacts(command)) => match cli::run_import_facts(&command) {
             Ok(summary) => {
                 print!("{summary}");
                 ExitCode::SUCCESS
@@ -59,7 +30,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Ok(cli::Command::Sync(command)) => match cli_sync::run_sync(&command) {
+        Ok(cli::Command::Sync(command)) => match cli::run_sync(&command) {
             Ok(summary) => {
                 print!("{summary}");
                 ExitCode::SUCCESS
@@ -69,7 +40,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Ok(cli::Command::UpdateFacts(command)) => match cli_update::run_update_facts(&command) {
+        Ok(cli::Command::UpdateFacts(command)) => match cli::run_update_facts(&command) {
             Ok(summary) => {
                 print!("{summary}");
                 ExitCode::SUCCESS
@@ -79,7 +50,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Ok(cli::Command::Query(command)) => match cli_query::run_query(&command) {
+        Ok(cli::Command::Query(command)) => match cli::run_query(&command) {
             Ok(output) => {
                 print!("{output}");
                 ExitCode::SUCCESS
@@ -89,7 +60,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Ok(cli::Command::Vectorize(command)) => match cli_vectors::run_vectorize(&command) {
+        Ok(cli::Command::Vectorize(command)) => match cli::run_vectorize(&command) {
             Ok(summary) => {
                 print!("{summary}");
                 ExitCode::SUCCESS
@@ -99,7 +70,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Ok(cli::Command::SemanticQuery(command)) => match cli_vectors::run_semantic_query(&command)
+        Ok(cli::Command::SemanticQuery(command)) => match cli::run_semantic_query(&command)
         {
             Ok(output) => {
                 print!("{output}");
@@ -110,7 +81,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Ok(cli::Command::Protocol(command)) => match cli_protocol::run_protocol(&command) {
+        Ok(cli::Command::Protocol(command)) => match cli::run_protocol(&command) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("arcana protocol: {error}");

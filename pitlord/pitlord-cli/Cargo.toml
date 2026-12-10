@@ -11,11 +11,15 @@ publish = false
 name = "pitlord"
 path = "src/main.rs"
 
+[features]
+default = ["docs"]
+docs = ["dep:pitlord-docguard"]
+
 [dependencies]
 pitlord-arcana = { path = "../pitlord-arcana" }
 pitlord-calibrate = { path = "../pitlord-calibrate" }
 pitlord-core = { path = "../pitlord-core" }
-pitlord-docguard = { path = "../pitlord-docguard" }
+pitlord-docguard = { path = "../pitlord-docguard", optional = true }
 pitlord-policy = { path = "../pitlord-policy" }
 pitlord-report = { path = "../pitlord-report" }
 pitlord-scan = { path = "../pitlord-scan" }

@@ -169,6 +169,8 @@ The demon ignores Git metadata, Lexicon state, linked worktrees, dependency dire
 
 The demon keeps the loaded ignore policy in memory while processing filesystem events. A change to `.lexiconignore` reloads the policy, refreshes recursive watches, and triggers a complete scan. New directories are watched recursively. Deletes and renames remove their mirrored paths. Watcher errors trigger an immediate full reconciliation, and the configured reconciliation interval provides an additional recovery path.
 
+Linked hosts can use the same scan and watch implementations while choosing which registered consumers to run. The host provides the scan callback for a managed watcher and checks its checkout grant before each invocation. [Lexicon watch](../src/watch/daemon.rs)
+
 ## Code map
 
 | Application area | Primary implementation | Related tests |

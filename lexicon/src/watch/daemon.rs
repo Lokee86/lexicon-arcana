@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use notify::{RecursiveMode, Watcher};
 
-use crate::{IgnorePolicy, Lexicon, LexiconError};
+use crate::{IgnorePolicy, Lexicon, LexiconError, ScanReport};
 
 use super::event::{ignored, is_ignore_file, relevant};
 use super::{WatchNotice, WatchOptions, WatchSource, WatchStop};
@@ -15,6 +15,20 @@ impl Lexicon {
         &self,
         options: WatchOptions,
         stop: &WatchStop,
+        notice: impl FnMut(WatchNotice),
+    ) -> Result<(), LexiconError> {
+        self.watch_with_scan(options, stop, |paths| match paths {
+            Some(paths) => self.scan_paths(paths),
+            None => self.scan(),
+        }, notice)
+    }
+
+    /// Watches the repository while the host controls each scan and its follow-up actions.
+    pub fn watch_with_scan(
+        &self,
+        options: WatchOptions,
+        stop: &WatchStop,
+        mut scan: impl FnMut(Option<&[PathBuf]>) -> Result<ScanReport, LexiconError>,
         mut notice: impl FnMut(WatchNotice),
     ) -> Result<(), LexiconError> {
         let options = normalized(options);
@@ -28,10 +42,16 @@ impl Lexicon {
             .map_err(watch_error)?;
 
         let mut policy = IgnorePolicy::load(self.repository())?;
-        let startup = self.scan()?;
+        if stop.is_stopped() {
+            return Ok(());
+        }
+        let startup = scan(None);
+        if stop.is_stopped() {
+            return Ok(());
+        }
         notice(WatchNotice::Scan {
             source: WatchSource::Startup,
-            report: startup,
+            report: startup?,
         });
 
         let mut pending = BTreeSet::<PathBuf>::new();
@@ -62,7 +82,7 @@ impl Lexicon {
                     notice(WatchNotice::WatcherError {
                         error: error.to_string(),
                     });
-                    reconcile(self, WatchSource::Reconcile, &mut notice);
+                    scan_and_notify(&mut scan, None, WatchSource::Reconcile, &mut notice);
                     reconcile_at = Instant::now() + options.reconcile;
                 }
                 Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -76,13 +96,13 @@ impl Lexicon {
                 pending.clear();
                 if full_scan {
                     full_scan = false;
-                    reconcile(self, WatchSource::Watch, &mut notice);
+                    scan_and_notify(&mut scan, None, WatchSource::Watch, &mut notice);
                 } else if !paths.is_empty() {
-                    scan_paths(self, paths, &mut notice);
+                    scan_and_notify(&mut scan, Some(&paths), WatchSource::Watch, &mut notice);
                 }
             }
             if now >= reconcile_at {
-                reconcile(self, WatchSource::Reconcile, &mut notice);
+                scan_and_notify(&mut scan, None, WatchSource::Reconcile, &mut notice);
                 reconcile_at = now + options.reconcile;
             }
         }
@@ -90,26 +110,15 @@ impl Lexicon {
     }
 }
 
-fn scan_paths(lexicon: &Lexicon, paths: Vec<PathBuf>, notice: &mut impl FnMut(WatchNotice)) {
-    match lexicon.scan_paths(&paths) {
-        Ok(report) => notice(WatchNotice::Scan {
-            source: WatchSource::Watch,
-            report,
-        }),
-        Err(error) => notice(WatchNotice::ScanError {
-            source: WatchSource::Watch,
-            error: error.to_string(),
-        }),
-    }
-}
-
-fn reconcile(lexicon: &Lexicon, source: WatchSource, notice: &mut impl FnMut(WatchNotice)) {
-    match lexicon.scan() {
+fn scan_and_notify(
+    scan: &mut impl FnMut(Option<&[PathBuf]>) -> Result<ScanReport, LexiconError>,
+    paths: Option<&[PathBuf]>,
+    source: WatchSource,
+    notice: &mut impl FnMut(WatchNotice),
+) {
+    match scan(paths) {
         Ok(report) => notice(WatchNotice::Scan { source, report }),
-        Err(error) => notice(WatchNotice::ScanError {
-            source,
-            error: error.to_string(),
-        }),
+        Err(error) => notice(WatchNotice::ScanError { source, error: error.to_string() }),
     }
 }
 

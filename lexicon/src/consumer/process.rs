@@ -17,12 +17,22 @@ pub(super) fn invoke(
     state_root: &Path,
     snapshot_id: &str,
     output: Option<&mut dyn Write>,
+    restrict_environment: bool,
 ) -> Result<(), LexiconError> {
     let (path, mut capture) = capture_file(state_root)?;
     let stdout = capture.try_clone()?;
     let stderr = capture.try_clone()?;
 
     let mut command = Command::new(&definition.command);
+    if restrict_environment {
+        command.env_clear().envs(std::env::vars_os().filter(|(key, _)| {
+            const PRESERVED: &[&str] = &["PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
+                "HOME", "USERPROFILE", "TMP", "TEMP", "TMPDIR", "LANG", "LC_ALL",
+                "CARGO_HOME", "RUSTUP_HOME", "JAVA_HOME", "DOTNET_ROOT", "GOROOT", "GOPATH"];
+            PRESERVED.iter().any(|name| key.to_string_lossy().eq_ignore_ascii_case(name))
+        }));
+        command.stdin(Stdio::null());
+    }
     command
         .args(&definition.args)
         .current_dir(repository)

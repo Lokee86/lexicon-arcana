@@ -3,14 +3,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use arcana::lexicon::{
+use crate::lexicon::{
     CompactLexiconSnapshot, LexiconSnapshotMetadata, load_compact, load_compact_delta,
 };
-use arcana::repository::{
+use crate::repository::{
     IncrementalError, RepositorySnapshot, RepositorySnapshotError, RepositoryUpdateBase,
     plan_compact_delta_edge_changes_from_store, repository_artifact_file_checksum,
 };
-use arcana::repository_store::rewrite_repository_store;
+use crate::repository_store::rewrite_repository_store;
 
 use crate::cli_commands::CliCommandError;
 use crate::cli_compile::{REPOSITORY_STORE_FILE, publish_incremental_graph_with_identity};

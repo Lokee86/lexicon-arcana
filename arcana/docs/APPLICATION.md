@@ -42,6 +42,8 @@ Implemented top-level behavior:
 
 The parser accepts both `--option value` and `--option=value`. Duplicate single-value options are rejected. The boolean flags implemented by the general parser are `--reverse`, `--register`, and `--json`.
 
+Rust hosts can call the shared [operator module](../src/operator.rs) in process. They supply explicit state and input paths and choose the Arcana executable when registering a Lexicon consumer.
+
 ## Command summary
 
 | Command | Input boundary | Output/state boundary | Key distinction |

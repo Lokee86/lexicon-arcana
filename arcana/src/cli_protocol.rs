@@ -1,6 +1,6 @@
 use std::io;
 
-use arcana::protocol::{ProtocolError, ProtocolSnapshot, serve_jsonl};
+use crate::protocol::{ProtocolError, ProtocolSnapshot, serve_jsonl};
 
 use crate::cli::ProtocolCommand;
 

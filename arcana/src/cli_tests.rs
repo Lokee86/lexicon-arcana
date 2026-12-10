@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use arcana::repository::{
+use crate::repository::{
     EdgeFact, NodeFact, NodeKey, NodeKind, RelationKind, RepositoryFacts, RepositorySnapshot,
     UnresolvedReason, UnresolvedReferenceFact, compile_repository_facts, encode_facts,
     write_catalogue,

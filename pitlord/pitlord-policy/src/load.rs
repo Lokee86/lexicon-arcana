@@ -7,10 +7,15 @@ use crate::model::{Document, VERSION};
 use crate::normalize::normalize_includes;
 
 pub fn load(path: &Path) -> Result<Document, PitlordError> {
+    load_candidate(path, None)
+}
+
+/// Validates a reviewed candidate using the same include resolution as an on-disk policy.
+pub fn load_candidate(path: &Path, candidate: Option<Document>) -> Result<Document, PitlordError> {
     let absolute = std::path::absolute(path)
         .map_err(|err| PitlordError::policy(format!("resolve policy path: {err}")))?;
     let mut loader = PolicyLoader::default();
-    let mut document = loader.load(&clean_path(&absolute), &[])?;
+    let mut document = loader.load(&clean_path(&absolute), &[], candidate)?;
     document.includes.clear();
     document.normalize_and_validate()?;
     Ok(document)
@@ -35,7 +40,7 @@ struct PolicyLoader {
 }
 
 impl PolicyLoader {
-    fn load(&mut self, path: &Path, chain: &[String]) -> Result<Document, PitlordError> {
+    fn load(&mut self, path: &Path, chain: &[String], candidate: Option<Document>) -> Result<Document, PitlordError> {
         let path = clean_path(path);
         if self.loaded.contains(&path) {
             return Ok(Document::default());
@@ -52,7 +57,7 @@ impl PolicyLoader {
             )));
         }
 
-        let mut raw = decode_document(&path).map_err(|err| {
+        let mut raw = candidate.map_or_else(|| decode_document(&path), Ok).map_err(|err| {
             if !chain.is_empty() {
                 PitlordError::policy(format!("include {}: {err}", chain.join(" -> ")))
             } else {
@@ -89,7 +94,7 @@ impl PolicyLoader {
             } else {
                 base_dir.join(inc_path)
             };
-            let included = self.load(&clean_path(&joined), &next_chain)?;
+            let included = self.load(&clean_path(&joined), &next_chain, None)?;
             merged.areas.extend(included.areas);
             merged.rules.extend(included.rules);
         }

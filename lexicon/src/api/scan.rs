@@ -69,6 +69,9 @@ impl Lexicon {
         report: &ScanReport,
         output: Option<&mut dyn Write>,
     ) -> Result<(), LexiconError> {
+        if !self.registered_consumers {
+            return Ok(());
+        }
         run_consumers(
             &self.repository,
             &self.state_root,

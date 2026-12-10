@@ -34,6 +34,8 @@ The main command families are:
 | `update-facts` | Produce a new standalone generation from declared changed-file facts when node identity permits an overlay. |
 | `benchmark` | Exercise deterministic packed/overlay graph workloads. |
 
+Linked Rust hosts call the same import, update, sync and vector handlers through the [Arcana operator module](../../arcana/src/operator.rs). Registering a Lexicon consumer in a linked host requires an explicit Arcana executable path.
+
 ## Normal operator path
 
 Prepare Lexicon first:

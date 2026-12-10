@@ -4,8 +4,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use arcana::lexicon::{LexiconSnapshotError, LexiconSnapshotMetadata};
-use arcana::repository::{IncrementalError, RepositorySnapshotError};
+use crate::lexicon::{LexiconSnapshotError, LexiconSnapshotMetadata};
+use crate::repository::{IncrementalError, RepositorySnapshotError};
 
 use crate::cli::SyncCommand;
 use crate::cli_commands::CliCommandError;
@@ -16,6 +16,19 @@ use crate::cli_sync_state::{SyncLock, replace_file};
 use crate::repository_state;
 
 pub fn run_sync(command: &SyncCommand) -> Result<String, SyncError> {
+    let executable = command.register.then(std::env::current_exe).transpose()?;
+    run_sync_with_executable(command, executable.as_deref())
+}
+
+pub fn run_sync_with_executable(
+    command: &SyncCommand,
+    executable: Option<&Path>,
+) -> Result<String, SyncError> {
+    if command.register && !executable.is_some_and(Path::is_absolute) {
+        return Err(SyncError::InvalidState(
+            "Registering Arcana requires an absolute Arcana executable".to_owned(),
+        ));
+    }
     let lexicon_root = storage_root(&command.lexicon, ".lexicon");
     repository_state::prepare(&command.state, &lexicon_root)?;
     let _lock = SyncLock::acquire(&command.state)?;
@@ -48,8 +61,8 @@ pub fn run_sync(command: &SyncCommand) -> Result<String, SyncError> {
         eprintln!("arcana sync WARNING: {warning}");
     }
     publish_current(&command.state, current.id())?;
-    if command.register {
-        register_consumer(&lexicon_root, &command.state)?;
+    if let Some(executable) = executable.filter(|_| command.register) {
+        register_consumer(&lexicon_root, &command.state, executable)?;
     }
     let reason = result
         .reason
@@ -66,15 +79,14 @@ pub fn run_sync(command: &SyncCommand) -> Result<String, SyncError> {
     ))
 }
 
-fn register_consumer(lexicon_root: &Path, state: &Path) -> Result<(), SyncError> {
+fn register_consumer(lexicon_root: &Path, state: &Path, executable: &Path) -> Result<(), SyncError> {
     let consumer_root = lexicon_root.join("consumers");
     fs::create_dir_all(&consumer_root)?;
-    let command = std::env::current_exe()?;
     let lexicon = absolute(lexicon_root)?;
     let state = absolute(state)?;
     let definition = serde_json::json!({
         "version": 1,
-        "command": command.to_string_lossy(),
+        "command": executable.to_string_lossy(),
         "args": [
             "sync",
             "--lexicon",
@@ -201,14 +213,14 @@ impl From<CliCommandError> for SyncError {
     }
 }
 
-impl From<arcana::storage::QueryError> for SyncError {
-    fn from(error: arcana::storage::QueryError) -> Self {
+impl From<crate::storage::QueryError> for SyncError {
+    fn from(error: crate::storage::QueryError) -> Self {
         Self::Command(error.into())
     }
 }
 
-impl From<arcana::repository::RepositoryCompileError> for SyncError {
-    fn from(error: arcana::repository::RepositoryCompileError) -> Self {
+impl From<crate::repository::RepositoryCompileError> for SyncError {
+    fn from(error: crate::repository::RepositoryCompileError) -> Self {
         Self::Command(error.into())
     }
 }

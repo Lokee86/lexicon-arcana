@@ -2,7 +2,7 @@ use std::fmt::Write as FmtWrite;
 
 use serde::Serialize;
 
-use arcana::vector::{
+use crate::vector::{
     BuildOptions, EmbeddingClient, VectorIndexError, build_current_index_with_options,
     search_current_index, search_expected_index,
 };
@@ -67,5 +67,5 @@ pub fn run_semantic_query(command: &SemanticQueryCommand) -> Result<String, Vect
 
 #[derive(Serialize)]
 struct SemanticMatches<'a> {
-    matches: &'a [arcana::vector::SearchHit],
+    matches: &'a [crate::vector::SearchHit],
 }

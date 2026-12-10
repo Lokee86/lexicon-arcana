@@ -11,6 +11,7 @@ pub struct Lexicon {
     pub(super) repository: PathBuf,
     pub(super) state_root: PathBuf,
     adapter_root: PathBuf,
+    pub(super) registered_consumers: bool,
     pub(super) engine: ScanEngine,
 }
 
@@ -40,6 +41,7 @@ impl Lexicon {
             repository,
             state_root,
             adapter_root,
+            registered_consumers: true,
             engine,
         })
     }
@@ -103,9 +105,16 @@ impl Lexicon {
             repository,
             state_root,
             adapter_root,
+            registered_consumers: true,
             engine,
         };
         Ok((value, report))
+    }
+
+    /// Suppresses automatic subprocess dispatch for hosts that approve each consumer separately.
+    pub fn without_registered_consumers(mut self) -> Self {
+        self.registered_consumers = false;
+        self
     }
 
     pub fn repository(&self) -> &Path {

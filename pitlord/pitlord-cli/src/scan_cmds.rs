@@ -10,6 +10,7 @@ use pitlord_calibrate::{
     write_calibration_text, write_mutation_json, write_mutation_text,
 };
 use pitlord_core::{GraphSource, InspectOptions, PitlordError};
+#[cfg(feature = "docs")]
 use pitlord_docguard::{
     ChangeDetector, CodemapProvider, DdocsCliProvider, GitCliChangeDetector, load_code_files,
 };
@@ -114,6 +115,7 @@ pub fn run_inspect(args: &[String], stdout: &mut dyn Write) -> Result<u8, Pitlor
     Ok(0)
 }
 
+#[cfg(feature = "docs")]
 pub fn run_docs(args: &[String], stdout: &mut dyn Write) -> Result<u8, PitlordError> {
     let parsed = ParsedArgs::parse(args, &[])?;
     let repo = parsed.get_or("repo", ".");

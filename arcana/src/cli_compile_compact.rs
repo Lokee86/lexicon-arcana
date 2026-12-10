@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::time::Instant;
 
-use arcana::repository::{compile_compact_repository_graph, repository_artifact_file_checksum};
-use arcana::repository_store::{
+use crate::repository::{compile_compact_repository_graph, repository_artifact_file_checksum};
+use crate::repository_store::{
     CompactRepositoryBuild, RepositoryStoreWrite, write_repository_store_compact,
 };
 

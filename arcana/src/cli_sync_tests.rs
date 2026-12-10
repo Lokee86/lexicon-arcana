@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use arcana::repository::{NodeKind, RelationKind, RepositorySnapshot};
+use crate::repository::{NodeKind, RelationKind, RepositorySnapshot};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 

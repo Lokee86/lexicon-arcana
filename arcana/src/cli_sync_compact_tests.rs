@@ -1,7 +1,7 @@
 use std::fs;
 
-use arcana::lexicon::LexiconSnapshotMetadata;
-use arcana::repository::RepositorySnapshot;
+use crate::lexicon::LexiconSnapshotMetadata;
+use crate::repository::RepositorySnapshot;
 
 use super::cli::SyncCommand;
 use super::cli_sync::run_sync;

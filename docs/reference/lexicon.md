@@ -118,6 +118,8 @@ As of `0.2.0`, the Rust `lexicon` crate and separate `lexicon-cli` crate are the
 
 Migration history and remaining external adapter boundaries are recorded in [Rust migration](../../lexicon/docs/RUST_MIGRATION.md).
 
+Linked hosts can bind scans to an explicit adapter root, suppress automatic subprocess dispatch, and run the exact consumer definition approved by the operator. Lookup tools use a published snapshot without an implicit refresh. [Warlock manual](../../warlock-operations/MANUAL.md)
+
 ## Code map
 
 | Concern | Current implementation | Verification |

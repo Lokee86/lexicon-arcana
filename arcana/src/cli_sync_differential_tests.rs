@@ -1,6 +1,6 @@
 use std::fs;
 
-use arcana::repository::RepositorySnapshot;
+use crate::repository::RepositorySnapshot;
 use serde_json::json;
 
 use super::cli::SyncCommand;

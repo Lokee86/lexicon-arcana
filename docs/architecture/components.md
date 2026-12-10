@@ -103,6 +103,8 @@ Warlock / agent framework
 
 Warlock owns probabilistic task/context orchestration. Lexicon and Arcana remain deterministic analysis providers.
 
+Warlock's linked operations bind a checkout grant and delegate analysis, graph publication and policy to their owning crates. Hosts register the typed tool catalog and present approvals. The manual and five skills ship with the operation library. [Warlock manual](../../warlock-operations/MANUAL.md)
+
 ## Code map
 
 | Boundary | Primary implementation | Related tests |

@@ -3,15 +3,15 @@ use std::io;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use arcana::repository::{
+use crate::repository::{
     CompiledRepositoryGraph, PublishRepositorySnapshot, RepositoryArtifactChecksums,
     RepositoryFacts, compile_repository_graph, publish_graph_repository_snapshot_with_identity,
     publish_incremental_graph_repository_snapshot_with_identity, repository_artifact_file_checksum,
     repository_identity_for_facts,
 };
-use arcana::repository_store::{RepositoryStoreWrite, write_repository_store};
-use arcana::snapshot::publish_snapshot;
-use arcana::synthetic::GraphDataset;
+use crate::repository_store::{RepositoryStoreWrite, write_repository_store};
+use crate::snapshot::publish_snapshot;
+use crate::synthetic::GraphDataset;
 
 use crate::cli_commands::CliCommandError;
 
@@ -77,7 +77,7 @@ pub(crate) fn write_repository_metadata_graph_owned(
 
 pub(crate) fn write_graph(output: &Path, dataset: &GraphDataset) -> Result<(), CliCommandError> {
     let graph_path = output.join("graph.arcana");
-    arcana::storage::write_packed(&graph_path, dataset)?;
+    crate::storage::write_packed(&graph_path, dataset)?;
     publish_snapshot(
         output.join("graph.manifest"),
         "graph.arcana",
