@@ -24,6 +24,7 @@ DEFAULT_DIST = ROOT / "dist"
 LEGAL_FILES = ("LICENSE.md", "LICENSING.md", "THIRD_PARTY_NOTICES.md")
 VERSION_PATTERN = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]*$")
 ARCANA_PROTOCOL = "arcana.query.v1"
+BUILD_COMPONENTS = ("lexicon", "arcana", "pitlord", "warlock-mcp")
 ARCANA_PROTOCOL_VERSION = 1
 ARCANA_REQUIRED_OPERATIONS = {
     "stats", "export_graph", "search_nodes", "neighbors", "impact", "paths", "operational_role"
@@ -126,7 +127,7 @@ def build(
     version: str,
     output: Path,
     jobs: int = 1,
-    components: Sequence[str] = ("lexicon", "arcana", "pitlord"),
+    components: Sequence[str] = BUILD_COMPONENTS,
 ) -> Path:
     """Build selected owning components into one disposable, CPU-bounded layout."""
     validate_version(version)
@@ -148,6 +149,7 @@ def build(
     release_env["LEXICON_VERSION"] = version
     release_env["ARCANA_RELEASE_VERSION"] = version
     release_env["PITLORD_VERSION"] = version
+    release_env["WARLOCK_MCP_VERSION"] = version
 
     if "lexicon" in selected:
         run(
@@ -178,6 +180,14 @@ def build(
             ROOT, release_env,
         )
         copy_file(ROOT / "target" / "release" / executable_name("pitlord"), bin_dir / executable_name("pitlord"))
+
+    if "warlock-mcp" in selected:
+        run(
+            [cargo, "build", "--jobs", str(jobs), "--release", "--locked", "-p", "warlock-mcp"],
+            ROOT, release_env,
+        )
+        binary = executable_name("warlock-mcp")
+        copy_file(ROOT / "target" / "release" / binary, bin_dir / binary)
 
     if {"lexicon", "arcana"}.issubset(selected):
         verify_lexicon_snapshot_sync(output)
@@ -271,12 +281,13 @@ def verify_go_semantic_helper(helper: Path) -> None:
         raise RuntimeError(f"{helper} reported {actual!r}; expected {expected!r}")
 
 
-def verify_versions(build_root: Path, version: str, components: Sequence[str] = ("lexicon", "arcana", "pitlord")) -> None:
+def verify_versions(build_root: Path, version: str, components: Sequence[str] = BUILD_COMPONENTS) -> None:
     """Exercise version commands for every selected build component."""
     expected = {
         "lexicon": ("version", f"lexicon version {version}"),
         "arcana": ("--version", f"Arcana {version}"),
         "pitlord": ("version", f"pitlord {version}"),
+        "warlock-mcp": ("--version", f"warlock-mcp {version}"),
     }
     commands = [
         ([build_root / "bin" / executable_name(name), argument], value)
@@ -413,29 +424,30 @@ def test(jobs: int = 1) -> None:
         cargo, "test", "--jobs", str(jobs), "--all-targets", "--locked",
         "-p", "pitlord-core", "-p", "pitlord-arcana", "-p", "pitlord-policy",
         "-p", "pitlord-scan", "-p", "pitlord-docguard", "-p", "pitlord-calibrate",
-        "-p", "pitlord-report", "-p", "pitlord-cli",
+        "-p", "pitlord-report", "-p", "pitlord-cli", "-p", "warlock-operations", "-p", "warlock-mcp",
         "--", "--test-threads", str(jobs),
     ], ROOT, environment)
 
 
 def resolve_install_components(components: Sequence[str]) -> list[str]:
     selected = list(dict.fromkeys(components))
-    allowed = {"lexicon", "arcana", "pitlord"}
-    if not selected or any(component not in allowed for component in selected):
-        raise ValueError("components must contain one or more of: lexicon, arcana, pitlord")
+    if not selected or any(component not in BUILD_COMPONENTS for component in selected):
+        raise ValueError(f"components must contain one or more of: {', '.join(BUILD_COMPONENTS)}")
     return selected
 
 
 def install(
     source: Path,
     bin_dir: Path,
-    components: Sequence[str] = ("lexicon", "arcana", "pitlord"),
+    components: Sequence[str] | None = None,
     skill_roots: Sequence[Path] | None = None,
 ) -> None:
     """Install selected Lexicon + Arcana components and their combined agent skill."""
     source = source.resolve()
     bin_dir = bin_dir.resolve()
     source_bin = source / "bin"
+    if components is None:
+        components = BUILD_COMPONENTS if (source_bin / executable_name("warlock-mcp")).is_file() else BUILD_COMPONENTS[:-1]
     selected = resolve_install_components(components)
     required = [executable_name(name) for name in selected]
     for name in required:
@@ -465,7 +477,8 @@ def install(
 def _fixed_zip(source: Path, archive: Path) -> None:
     archive.parent.mkdir(parents=True, exist_ok=True)
     executable_names = {
-        "lexicon", "lexicon.exe", "arcana", "arcana.exe", "pitlord", "pitlord.exe", "install.py",
+        "lexicon", "lexicon.exe", "arcana", "arcana.exe", "pitlord", "pitlord.exe",
+        "warlock-mcp", "warlock-mcp.exe", "install.py",
     }
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as output:
         for path in sorted(source.rglob("*")):
@@ -569,7 +582,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     build_parser.add_argument("--version", default="dev")
     build_parser.add_argument("--output", type=Path, default=DEFAULT_BUILD)
     build_parser.add_argument("--jobs", type=int, default=1, help="maximum build workers; defaults to 1")
-    build_parser.add_argument("--component", action="append", choices=("lexicon", "arcana", "pitlord"), dest="components", help="component to build; repeatable; defaults to Lexicon + Arcana + Pitlord")
+    build_parser.add_argument("--component", action="append", choices=BUILD_COMPONENTS, dest="components", help="component to build; repeatable; defaults to all components")
 
     test_parser = subparsers.add_parser("test", help="run all component-owned test suites")
     test_parser.add_argument("--jobs", type=int, default=1, help="maximum package and test workers; defaults to 1")
@@ -577,7 +590,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     install_parser = subparsers.add_parser("install", help="install a combined build into a selected bin directory")
     install_parser.add_argument("--source", type=Path, default=DEFAULT_BUILD)
     install_parser.add_argument("--bin-dir", type=Path, required=True)
-    install_parser.add_argument("--component", action="append", choices=("lexicon", "arcana", "pitlord"), dest="components", help="component to install; repeatable; defaults to Lexicon + Arcana + Pitlord")
+    install_parser.add_argument("--component", action="append", choices=BUILD_COMPONENTS, dest="components", help="component to install; repeatable; includes MCP when bundled by default")
     install_parser.add_argument("--skills-dir", action="append", type=Path, dest="skills_dirs", help="agent skills root receiving lexicon-arcana/SKILL.md; repeatable; defaults to ~/.agents/skills and ~/.hermes/skills")
     install_parser.add_argument("--skip-skills", action="store_true", help="install binaries without installing the Lexicon + Arcana agent skill")
 
@@ -594,7 +607,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv or sys.argv[1:])
     try:
         if args.command == "build":
-            build(args.version, args.output, args.jobs, args.components or ("lexicon", "arcana", "pitlord"))
+            build(args.version, args.output, args.jobs, args.components or BUILD_COMPONENTS)
         elif args.command == "test":
             test(args.jobs)
         elif args.command == "install":
@@ -602,7 +615,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             install(
                 args.source,
                 args.bin_dir,
-                args.components or ("lexicon", "arcana", "pitlord"),
+                args.components,
                 skill_roots,
             )
         elif args.command == "release":

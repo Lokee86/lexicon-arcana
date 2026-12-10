@@ -87,6 +87,8 @@ build/
   bin/
     lexicon(.exe)
     arcana(.exe)
+    pitlord(.exe)
+    warlock-mcp(.exe)
   adapters/
     <Lexicon runtime adapters>
   skills/
@@ -94,7 +96,7 @@ build/
       SKILL.md
 ```
 
-Lexicon CLI receives the requested release version through `LEXICON_VERSION` (defaulting to `CARGO_PKG_VERSION`). Arcana receives it through `ARCANA_RELEASE_VERSION` (defaulting to `CARGO_PKG_VERSION`).
+Lexicon CLI receives the requested release version through `LEXICON_VERSION` (defaulting to `CARGO_PKG_VERSION`). Arcana receives it through `ARCANA_RELEASE_VERSION` (defaulting to `CARGO_PKG_VERSION`). `warlock-mcp` receives the binary version through `WARLOCK_MCP_VERSION` and reports the catalog version in its MCP handshake.
 
 After Arcana is built, the workflow creates a minimal temporary snapshot and requires compatible `arcana.query.v1` capability negotiation. Combined builds also run the built Lexicon on a temporary Rust repository, require a snapshot with a dependency index, and require the built Arcana to sync that snapshot and publish the same snapshot ID.
 
@@ -113,7 +115,7 @@ python scripts/workflow.py install --source build --bin-dir /path/on/your/PATH -
 python scripts/workflow.py install --source build --bin-dir /path/on/your/PATH --component arcana
 ```
 
-Selecting Lexicon also installs its runtime adapter tree. When Lexicon and Arcana are installed together, the installer writes the production `lexicon-arcana` skill to `~/.agents/skills` and `~/.hermes/skills` by default. Use repeatable `--skills-dir` options to choose other roots or `--skip-skills` to omit it. Installing only one component does not install the combined skill. The installer does not modify `PATH` and never installs a Grimoire skill or MCP server.
+Selecting Lexicon also installs its runtime adapter tree. When Lexicon and Arcana are installed together, the installer writes the production `lexicon-arcana` skill to `~/.agents/skills` and `~/.hermes/skills` by default. Use repeatable `--skills-dir` options to choose other roots or `--skip-skills` to omit it. Installing only one component does not install the combined skill. Bundles containing `warlock-mcp` install the executable by default. Configure the client with the executable path and an authorized checkout. [Warlock MCP setup](../reference/warlock-mcp.md)
 
 ## Rust migration release packaging
 
@@ -153,9 +155,9 @@ Archives use sorted entries and fixed timestamps for deterministic packaging. Lo
 
 ## GitHub release workflow
 
-`.github/workflows/release.yml` builds combined bundles on version tags or manual dispatch (default `0.3.2`). The matrix runs natively on Windows and Linux x86-64, macOS Apple Silicon (`darwin-aarch64`), and macOS Intel (`darwin-x86_64`). It checks out only this repository, installs Go 1.26 (for `lexicon/adapters/go-semantic/`), .NET 8 SDK (for `lexicon/adapters/csharp/`), Node 22 (for `lexicon/adapters/typescript/`), and Rust (for `lexicon`, `arcana`, and in-repo `pitlord`), runs the same root release workflow, and uploads `lexicon-arcana-bundle-*` artifacts.
+`.github/workflows/release.yml` builds combined bundles on version tags or manual dispatch (default `0.3.2`). The matrix runs natively on Windows and Linux x86-64, macOS Apple Silicon (`darwin-aarch64`), and macOS Intel (`darwin-x86_64`). It checks out only this repository, installs Go 1.26 (for `lexicon/adapters/go-semantic/`), .NET 8 SDK (for `lexicon/adapters/csharp/`), Node 22 (for `lexicon/adapters/typescript/`), and Rust (for `lexicon`, `arcana`, `pitlord`, and `warlock-mcp`), runs the same root release workflow, and uploads `lexicon-arcana-bundle-*` artifacts.
 
-The macOS jobs extract the ZIP and exercise all three CLI entry points before uploading it. The publish job attaches the ZIPs and a combined SHA-256 manifest to the GitHub release.
+The build verifies the Warlock MCP executable and runs the stdio contract fixture. The macOS jobs also extract the ZIP and exercise the Lexicon, Arcana, and Pitlord entry points before uploading it. The publish job attaches the ZIPs and a combined SHA-256 manifest to the GitHub release.
 
 Set the optional `artifact_tag` input to build from an existing version tag without publishing.
 

@@ -60,38 +60,62 @@ pub fn bounded_result(value: Value, limit: usize) -> Value {
     if text.len() <= limit {
         return value;
     }
-    let mut summary = serde_json::Map::new();
+    let mut summary = json!({"output_truncated": true});
     for key in [
         "snapshot",
         "before",
         "after",
-        "state",
         "passed",
         "exit_code",
         "artifact",
-        "sync_error",
         "error",
+        "sync_error",
+        "state",
         "offset",
         "next_offset",
         "total",
     ] {
-        if let Some(field) = value.get(key) {
-            summary.insert(key.to_owned(), field.clone());
+        let field = value.get(key).or_else(|| {
+            if matches!(key, "offset" | "next_offset" | "total") {
+                value["result"].get(key)
+            } else {
+                None
+            }
+        });
+        if let Some(field) = field {
+            let mut field = field.clone();
+            if matches!(key, "error" | "sync_error")
+                && let Some(message) = field["message"].as_str()
+            {
+                let end = message.floor_char_boundary(message.len().min(limit / 8));
+                if end != message.len() {
+                    field["message"] = json!(&message[..end]);
+                }
+            }
+            summary[key] = field;
+            if summary.to_string().len() > limit {
+                summary
+                    .as_object_mut()
+                    .expect("summary is an object")
+                    .remove(key);
+            }
         }
     }
-    for key in ["offset", "next_offset", "total"] {
-        if !summary.contains_key(key)
-            && let Some(field) = value.get("result").and_then(|result| result.get(key))
-        {
-            summary.insert(key.to_owned(), field.clone());
-        }
+    let hint = "Narrow the query, use pagination, or set save_report for a Pitlord report.";
+    if summary.to_string().len() + hint.len() + 12 <= limit {
+        summary["hint"] = json!(hint);
     }
-    summary.insert("output_truncated".to_owned(), json!(true));
-    summary.insert(
-        "hint".to_owned(),
-        json!("Narrow the query, use pagination, or set save_report for a Pitlord report."),
-    );
-    let end = text.floor_char_boundary((limit / 4).min(text.len()));
-    summary.insert("preview".to_owned(), json!(&text[..end]));
-    Value::Object(summary)
+    let remaining = limit.saturating_sub(summary.to_string().len() + 13);
+    let end = text.floor_char_boundary((remaining / 2).min(text.len()));
+    if end > 0 {
+        summary["preview"] = json!(&text[..end]);
+    }
+    summary
+}
+
+/// Formats the exact reviewed operation for a standard MCP confirmation form.
+pub fn approval_message(name: &str, review: &Value) -> String {
+    let mut review = review.clone();
+    review.sort_all_objects();
+    format!("Approve {name}?\n{review:#}")
 }

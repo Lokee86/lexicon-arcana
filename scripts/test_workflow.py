@@ -35,7 +35,7 @@ class WorkflowSmokeTests(unittest.TestCase):
             (build / "skills" / "lexicon-arcana" / "SKILL.md").write_text(
                 "---\nname: lexicon-arcana\n---\n", encoding="utf-8"
             )
-            for name in ("lexicon.exe", "arcana.exe", "pitlord.exe"):
+            for name in ("lexicon.exe", "arcana.exe", "pitlord.exe", "warlock-mcp.exe"):
                 (build / "bin" / name).write_bytes(name.encode())
 
             release_root = workflow.package_artifacts(
@@ -55,6 +55,7 @@ class WorkflowSmokeTests(unittest.TestCase):
                 self.assertIn("bin/lexicon.exe", names)
                 self.assertIn("bin/arcana.exe", names)
                 self.assertIn("bin/pitlord.exe", names)
+                self.assertIn("bin/warlock-mcp.exe", names)
                 self.assertIn("adapters/python/adapter.py", names)
                 self.assertIn("adapters/go-semantic/lexicon-go-semantic.exe", names)
                 self.assertNotIn("adapters/go/lexicon-go.exe", names)
@@ -73,6 +74,7 @@ class WorkflowSmokeTests(unittest.TestCase):
             self.assertTrue((installed / "lexicon.exe").is_file())
             self.assertTrue((installed / "arcana.exe").is_file())
             self.assertTrue((installed / "pitlord.exe").is_file())
+            self.assertTrue((installed / "warlock-mcp.exe").is_file())
             self.assertTrue((installed / "adapters" / "python" / "adapter.py").is_file())
             self.assertTrue(
                 (installed / "adapters" / "go-semantic" / "lexicon-go-semantic.exe").is_file()
@@ -161,7 +163,7 @@ class WorkflowSmokeTests(unittest.TestCase):
         adapters.assert_called_once()
         protocol.assert_called_once()
         sync.assert_called_once_with(protocol.call_args.args[0])
-        versions.assert_called_once_with(mock.ANY, "benchmark-test", ["lexicon", "arcana", "pitlord"])
+        versions.assert_called_once_with(mock.ANY, "benchmark-test", ["lexicon", "arcana", "pitlord", "warlock-mcp"])
         commands = [call.args[0] for call in run.call_args_list]
         joined = [" ".join(str(part) for part in command) for command in commands]
         self.assertTrue(any("lexicon-cli" in command and "cargo" in command for command in joined))

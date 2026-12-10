@@ -48,14 +48,34 @@ impl PreparedCall {
     }
 
     pub fn execute(self, approved: bool) -> Result<Value> {
+        self.execute_with_cancel(approved, || false)
+    }
+
+    /// Check cancellation before dispatch and again once the workspace is available.
+    pub fn execute_with_cancel(
+        self,
+        approved: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Value> {
         if self.approval.is_some() && !approved {
             return Err(Error::new(
                 "approval_required",
                 "The operation requires approval.",
             ));
         }
+        let check_cancel = || {
+            if cancelled() {
+                Err(Error::new(
+                    "cancelled",
+                    "Warlock was cancelled before execution.",
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        check_cancel()?;
         let workspace = &self.workspace;
-        workspace.check_identity()?;
+        workspace.check()?;
         if self.operation.handler == Handler::Watch
             && self.operation.name == "warlock_lexicon_watch_stop"
         {
@@ -66,6 +86,7 @@ impl PreparedCall {
             .lock()
             .map_err(|_| Error::new("local_error", "Warlock worker failed."))?;
         workspace.check()?;
+        check_cancel()?;
         let name = &self.operation.name;
         let args = &self.arguments;
         if lexicon::review(workspace, name, args)? != self.consumer_review {
@@ -108,6 +129,21 @@ impl Workspace {
         configuration: Configuration,
         authorized: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
+        Self::open_at(
+            checkout,
+            &profile.join("warlock"),
+            configuration,
+            authorized,
+        )
+    }
+
+    /// Binds the artifact directory to an existing parent without creating it.
+    pub fn open_at(
+        checkout: &Path,
+        data_dir: &Path,
+        configuration: Configuration,
+        authorized: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Result<Arc<Self>> {
         let root = directory(checkout, "Select an accessible Warlock checkout.")?;
         if !root.join(".git").exists()
             && root
@@ -120,11 +156,23 @@ impl Workspace {
                 "Select the checkout root to authorize repository analysis.",
             ));
         }
+        let data_name = data_dir.file_name().ok_or_else(|| {
+            Error::new(
+                "setup_required",
+                "Select an absolute Warlock data directory.",
+            )
+        })?;
         let profile_root = directory(
-            profile,
-            "Select an accessible profile directory for Warlock artifacts.",
+            data_dir.parent().unwrap_or(Path::new("")),
+            "Select an absolute Warlock data directory with an existing parent.",
         )?;
-        let data = profile_root.join("warlock");
+        let data = confined(&profile_root, Path::new(data_name))?;
+        if data == root || data.exists() && !data.is_dir() {
+            return Err(Error::new(
+                "setup_required",
+                "Choose a separate directory for Warlock artifacts.",
+            ));
+        }
         let root_handle = Handle::from_path(&root)?;
         let profile_handle = Handle::from_path(&profile_root)?;
         let workspace = Arc::new(Self {
@@ -435,7 +483,11 @@ impl Workspace {
                 "The host revoked this Warlock checkout grant.",
             ));
         }
-        confined(&self.profile_root, Path::new("warlock/artifacts"))?;
+        let data_name = self
+            .data
+            .file_name()
+            .expect("validated Warlock data directory");
+        confined(&self.profile_root, &Path::new(data_name).join("artifacts"))?;
         if ::lexicon::state_root(&self.root) != self.root.join(".lexicon") {
             return Err(Error::new(
                 "unsafe_state",

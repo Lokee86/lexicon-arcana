@@ -4,6 +4,7 @@ Reference pages are split into current Lexicon + Arcana contracts and historical
 
 ## Current reference
 
+- [Warlock MCP](warlock-mcp.md) — local stdio configuration and approvals for the shared Warlock operations.
 - [Installation](installation.md) — active L+A bundle installation, source builds, verification, and troubleshooting.
 - [Lexicon](lexicon.md) — language-analysis commands, state, scan lifecycle, adapters, contracts, consumers, and diagnostics.
 - [Arcana](arcana.md) — graph synchronization, snapshots, protocol operations, semantic vectors, diagnostics, and focused code map.

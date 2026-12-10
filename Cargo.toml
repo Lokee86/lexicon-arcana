@@ -5,6 +5,7 @@ members = [
     "lexicon-cli",
     "arcana",
     "warlock-operations",
+    "warlock-mcp",
     "pitlord/pitlord-core",
     "pitlord/pitlord-arcana",
     "pitlord/pitlord-policy",

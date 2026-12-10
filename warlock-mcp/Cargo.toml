@@ -1,0 +1,21 @@
+[package]
+name = "warlock-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Local stdio MCP server for the Warlock toolchain"
+publish = false
+
+[dependencies]
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io", "elicitation"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+warlock-operations = { path = "../warlock-operations" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

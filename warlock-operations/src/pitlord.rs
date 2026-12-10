@@ -210,7 +210,9 @@ pub(crate) fn prepare_save(workspace: &Workspace, args: &Fields) -> Result<Polic
             "Review the existing file and supply its current SHA-256.",
         ));
     }
-    let mut candidate = serde_json::to_vec_pretty(&args["document"])?;
+    let mut document = args["document"].clone();
+    document.sort_all_objects();
+    let mut candidate = serde_json::to_vec_pretty(&document)?;
     candidate.push(b'\n');
     let candidate = check_document(candidate)?;
     let includes = if args.word("kind") == Some("policy") {
