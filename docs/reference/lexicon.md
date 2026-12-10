@@ -86,7 +86,7 @@ For bounded semantic lookups directly against the published snapshot, use `lexic
 A normal scan:
 
 1. resolves the repository and configuration;
-2. scans the relevant working tree against `.lexicon/source-state-v1` (skipping racy-stat-verified clean files and hashing changed candidates in parallel);
+2. scans the relevant working tree against `.lexicon/source-state-v1` (skipping racy-stat-verified clean files under monotonic clocks, graduating settled stamps on no-op scans, and hashing changed or explicitly targeted candidates in parallel while enforcing lexical and physical repository boundaries);
 3. calculates source/configuration changes (`A`/`M`/`D`/`R100`);
 4. selects complete or safely scoped analysis;
 5. executes the registered native Rust and external language adapters;
