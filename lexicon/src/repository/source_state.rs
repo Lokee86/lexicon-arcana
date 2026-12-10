@@ -226,9 +226,7 @@ impl SourceState {
                 continue;
             }
             #[cfg(not(windows))]
-            if relative.to_string_lossy().contains('\\')
-                || ancestor_dir_has_backslash_entry(&repository, &relative)
-            {
+            if relative.to_string_lossy().contains('\\') {
                 force_full_scan = true;
             }
             let normalized = relative.to_string_lossy().replace('\\', "/");
@@ -248,6 +246,11 @@ impl SourceState {
                         force_full_scan = true;
                         continue;
                     }
+                    #[cfg(not(windows))]
+                    if ancestor_dir_has_backslash_entry(&repository, &ancestor_rel) {
+                        force_full_scan = true;
+                        continue;
+                    }
                     remove_entry_or_subtree(&mut entries, &ancestor_norm);
                     continue;
                 }
@@ -255,6 +258,10 @@ impl SourceState {
                     force_full_scan = true;
                     continue;
                 }
+            }
+            #[cfg(not(windows))]
+            if ancestor_dir_has_backslash_entry(&repository, &relative) {
+                force_full_scan = true;
             }
             let full = repository.join(&relative);
             let metadata = match fs::symlink_metadata(&full) {
@@ -837,6 +844,12 @@ fn ancestor_dir_has_backslash_entry(repository: &Path, relative: &Path) -> bool 
             break;
         }
         current.push(component.as_os_str());
+        let Ok(meta) = fs::symlink_metadata(&current) else {
+            break;
+        };
+        if is_symlink_or_reparse(&meta) || !meta.file_type().is_dir() {
+            break;
+        }
     }
     false
 }
